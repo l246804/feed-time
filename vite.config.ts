@@ -38,6 +38,13 @@ export default defineConfig({
     }),
     nitro({
       serverDir: "./",
+      experimental: { database: true },
+      database: {
+        default: {
+          connector: "sqlite",
+          options: {},
+        },
+      },
     }),
   ],
   test: {
