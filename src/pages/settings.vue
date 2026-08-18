@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import {
-  clearSession,
   clearCurrentBabyId,
+  clearSession,
   loadCurrentBabyId,
   loadSession,
   saveCurrentBabyId,
@@ -15,6 +15,18 @@ interface Baby {
   name: string;
 }
 
+interface DictionaryItem {
+  id: string;
+  kind: string;
+  label: string;
+}
+
+const DICTIONARY_KINDS = [
+  { key: "amount", label: "量" },
+  { key: "shape", label: "形状" },
+  { key: "color", label: "颜色" },
+];
+
 const session = ref<Session | null>(loadSession());
 const formName = ref("");
 const formNickname = ref("");
@@ -26,23 +38,62 @@ const currentBabyId = ref(loadCurrentBabyId());
 const busy = ref(false);
 const error = ref("");
 
-async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
+const milkDefaultMl = ref(10);
+const waterDefaultMl = ref(10);
+const quickNotes = ref<string[]>([]);
+const noteInput = ref("");
+const dictionary = ref<Record<string, DictionaryItem[]>>({ amount: [], shape: [], color: [] });
+const dictionaryInputs = ref<Record<string, string>>({ amount: "", shape: "", color: "" });
+
+async function sendJson(
+  path: string,
+  body: unknown,
+  method = "POST",
+): Promise<Record<string, any>> {
   const res = await fetch(path, {
-    method: "POST",
+    method,
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(String(data.statusMessage ?? `HTTP ${res.status}`));
-  return data as Record<string, unknown>;
+  return data as Record<string, any>;
 }
 
 async function loadBabies(): Promise<void> {
   if (!session.value) return;
-  const res = await fetch(`/api/babies?householdId=${session.value.householdId}`);
-  const data = await res.json();
-  if (!res.ok) throw new Error(String(data.statusMessage ?? `HTTP ${res.status}`));
+  const data = await sendJson(
+    `/api/babies?householdId=${session.value.householdId}`,
+    undefined,
+    "GET",
+  );
   babies.value = data.babies as Baby[];
+}
+
+async function loadSettings(): Promise<void> {
+  if (!session.value) return;
+  const data = await sendJson(
+    `/api/settings?householdId=${session.value.householdId}`,
+    undefined,
+    "GET",
+  );
+  milkDefaultMl.value = data.settings.milkDefaultMl as number;
+  waterDefaultMl.value = data.settings.waterDefaultMl as number;
+  quickNotes.value = data.settings.quickNotes as string[];
+}
+
+async function loadDictionary(): Promise<void> {
+  if (!session.value) return;
+  const data = await sendJson(
+    `/api/dictionary?householdId=${session.value.householdId}`,
+    undefined,
+    "GET",
+  );
+  dictionary.value = {
+    amount: data.dictionary.amount as DictionaryItem[],
+    shape: data.dictionary.shape as DictionaryItem[],
+    color: data.dictionary.color as DictionaryItem[],
+  };
 }
 
 async function run(action: () => Promise<void>): Promise<void> {
@@ -59,7 +110,7 @@ async function run(action: () => Promise<void>): Promise<void> {
 
 async function createHousehold(): Promise<void> {
   await run(async () => {
-    const data = await post("/api/households", {
+    const data = await sendJson("/api/households", {
       name: formName.value,
       nickname: formNickname.value,
     });
@@ -75,13 +126,13 @@ async function createHousehold(): Promise<void> {
     clearCurrentBabyId();
     formName.value = "";
     formNickname.value = "";
-    await loadBabies();
+    await Promise.all([loadBabies(), loadSettings(), loadDictionary()]);
   });
 }
 
 async function joinHousehold(): Promise<void> {
   await run(async () => {
-    const data = await post("/api/households/join", {
+    const data = await sendJson("/api/households/join", {
       code: joinCode.value,
       nickname: joinNickname.value,
     });
@@ -97,19 +148,87 @@ async function joinHousehold(): Promise<void> {
     clearCurrentBabyId();
     joinCode.value = "";
     joinNickname.value = "";
-    await loadBabies();
+    await Promise.all([loadBabies(), loadSettings(), loadDictionary()]);
   });
 }
 
 async function addBaby(): Promise<void> {
   if (!session.value) return;
   await run(async () => {
-    const data = await post("/api/babies", {
+    const data = await sendJson("/api/babies", {
       householdId: session.value!.householdId,
       name: babyName.value,
     });
     babies.value.push(data.baby as Baby);
     babyName.value = "";
+  });
+}
+
+async function saveDefaults(): Promise<void> {
+  if (!session.value) return;
+  await run(async () => {
+    const data = await sendJson(
+      "/api/settings",
+      {
+        householdId: session.value!.householdId,
+        milkDefaultMl: milkDefaultMl.value,
+        waterDefaultMl: waterDefaultMl.value,
+      },
+      "PUT",
+    );
+    milkDefaultMl.value = data.settings.milkDefaultMl as number;
+    waterDefaultMl.value = data.settings.waterDefaultMl as number;
+  });
+}
+
+async function addQuickNote(): Promise<void> {
+  if (!session.value) return;
+  const note = noteInput.value.trim();
+  if (!note) return;
+  await run(async () => {
+    const next = [...quickNotes.value, note];
+    const data = await sendJson(
+      "/api/settings",
+      { householdId: session.value!.householdId, quickNotes: next },
+      "PUT",
+    );
+    quickNotes.value = data.settings.quickNotes as string[];
+    noteInput.value = "";
+  });
+}
+
+async function removeQuickNote(note: string): Promise<void> {
+  if (!session.value) return;
+  await run(async () => {
+    const next = quickNotes.value.filter((item) => item !== note);
+    const data = await sendJson(
+      "/api/settings",
+      { householdId: session.value!.householdId, quickNotes: next },
+      "PUT",
+    );
+    quickNotes.value = data.settings.quickNotes as string[];
+  });
+}
+
+async function addDictionaryItem(kind: string): Promise<void> {
+  if (!session.value) return;
+  const label = dictionaryInputs.value[kind]?.trim();
+  if (!label) return;
+  await run(async () => {
+    const data = await sendJson("/api/dictionary", {
+      householdId: session.value!.householdId,
+      kind,
+      label,
+    });
+    dictionary.value[kind].push(data.item as DictionaryItem);
+    dictionaryInputs.value[kind] = "";
+  });
+}
+
+async function removeDictionaryItem(kind: string, id: string): Promise<void> {
+  await run(async () => {
+    await sendJson(`/api/dictionary/${id}`, undefined, "DELETE");
+    dictionary.value[kind] = dictionary.value[kind].filter((item) => item.id !== id);
   });
 }
 
@@ -133,7 +252,7 @@ function copyInviteCode(): void {
 
 onMounted(() => {
   if (session.value) {
-    loadBabies().catch(() => {});
+    Promise.all([loadBabies(), loadSettings(), loadDictionary()]).catch(() => {});
   }
 });
 </script>
@@ -193,6 +312,58 @@ onMounted(() => {
         <div class="mt-3 flex gap-2">
           <var-input v-model="babyName" placeholder="宝宝昵称" />
           <var-button type="primary" :loading="busy" @click="addBaby">添加</var-button>
+        </div>
+      </section>
+
+      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4">
+        <h2 class="font-semibold">记录默认值</h2>
+        <div class="mt-3 flex items-center justify-between">
+          <span class="text-sm text-gray-600">奶粉默认量（ml）</span>
+          <var-counter v-model="milkDefaultMl" :min="0" :step="5" />
+        </div>
+        <div class="mt-3 flex items-center justify-between">
+          <span class="text-sm text-gray-600">喝水默认量（ml）</span>
+          <var-counter v-model="waterDefaultMl" :min="0" :step="5" />
+        </div>
+        <var-button type="primary" block :loading="busy" class="mt-4" @click="saveDefaults">
+          保存默认值
+        </var-button>
+      </section>
+
+      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4">
+        <h2 class="font-semibold">快捷备注</h2>
+        <p class="mt-1 text-xs text-gray-400">记录界面的快捷区只在有备注时显示</p>
+        <div v-if="quickNotes.length" class="mt-3 flex flex-wrap gap-2">
+          <var-chip v-for="note in quickNotes" :key="note" closeable @close="removeQuickNote(note)">
+            {{ note }}
+          </var-chip>
+        </div>
+        <div class="mt-3 flex gap-2">
+          <var-input v-model="noteInput" placeholder="如：AD 已吃" />
+          <var-button type="primary" :loading="busy" @click="addQuickNote">添加</var-button>
+        </div>
+      </section>
+
+      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4">
+        <h2 class="font-semibold">护理字典</h2>
+        <div v-for="kind in DICTIONARY_KINDS" :key="kind.key" class="mt-4">
+          <div class="text-sm font-medium text-gray-700">{{ kind.label }}</div>
+          <div v-if="dictionary[kind.key].length" class="mt-2 flex flex-wrap gap-2">
+            <var-chip
+              v-for="item in dictionary[kind.key]"
+              :key="item.id"
+              closeable
+              @close="removeDictionaryItem(kind.key, item.id)"
+            >
+              {{ item.label }}
+            </var-chip>
+          </div>
+          <div class="mt-2 flex gap-2">
+            <var-input v-model="dictionaryInputs[kind.key]" placeholder="新增选项" />
+            <var-button type="primary" :loading="busy" @click="addDictionaryItem(kind.key)">
+              添加
+            </var-button>
+          </div>
         </div>
       </section>
     </template>

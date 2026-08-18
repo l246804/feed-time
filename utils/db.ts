@@ -51,7 +51,18 @@ CREATE TABLE IF NOT EXISTS household_setting (
   milk_default_ml INTEGER NOT NULL DEFAULT 10,
   water_default_ml INTEGER NOT NULL DEFAULT 10,
   quick_notes TEXT NOT NULL DEFAULT '[]',
+  dictionary_seeded INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (household_id) REFERENCES household(id)
+);
+CREATE TABLE IF NOT EXISTS dictionary (
+  id TEXT PRIMARY KEY,
+  household_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0,
+  is_builtin INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (household_id) REFERENCES household(id),
+  UNIQUE (household_id, kind, label)
 );
 `;
 
@@ -63,12 +74,24 @@ async function initSchema() {
 
 /** 轻量迁移：早期开发库可能缺列，幂等地补齐。 */
 async function migrateSchema(db: ReturnType<typeof useDatabase>): Promise<void> {
-  const rows = (await db.prepare("PRAGMA table_info(caregiver)").all()) as unknown as {
+  const caregiverColumns = (await db.prepare("PRAGMA table_info(caregiver)").all()) as unknown as {
     name: string;
   }[];
-  const columns = rows.map((row) => String(row.name));
-  if (!columns.includes("device_key")) {
+  const caregiverNames = caregiverColumns.map((row) => String(row.name));
+  if (!caregiverNames.includes("device_key")) {
     await db.exec("ALTER TABLE caregiver ADD COLUMN device_key TEXT");
+  }
+
+  const settingColumns = (await db
+    .prepare("PRAGMA table_info(household_setting)")
+    .all()) as unknown as {
+    name: string;
+  }[];
+  const settingNames = settingColumns.map((row) => String(row.name));
+  if (!settingNames.includes("dictionary_seeded")) {
+    await db.exec(
+      "ALTER TABLE household_setting ADD COLUMN dictionary_seeded INTEGER NOT NULL DEFAULT 0",
+    );
   }
 }
 

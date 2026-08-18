@@ -15,6 +15,9 @@ const props = defineProps<{
   milkDefaultMl: number;
   waterDefaultMl: number;
   quickNotes: string[];
+  amounts: string[];
+  shapes: string[];
+  colors: string[];
   record?: RecordRow | null;
 }>();
 
@@ -30,10 +33,6 @@ const emit = defineEmits<{
     },
   ): void;
 }>();
-
-const AMOUNTS = ["少", "中", "多", "超多"];
-const SHAPES = ["成形", "软", "稀", "水样"];
-const COLORS = ["黄", "绿", "棕", "深色", "其他"];
 
 const CARD_LABELS: Record<string, string> = {
   breast: "母乳亲喂",
@@ -183,7 +182,7 @@ function confirm(): void {
         <div v-if="displayCard.key !== 'poo'" class="mt-4 text-xs text-gray-500">小便量</div>
         <div v-if="displayCard.key !== 'poo'" class="mt-2 flex flex-wrap gap-2">
           <var-chip
-            v-for="option in AMOUNTS"
+            v-for="option in amounts"
             :key="option"
             :type="draft.urine_amount === option ? 'primary' : 'default'"
             :plain="draft.urine_amount !== option"
@@ -196,7 +195,7 @@ function confirm(): void {
         <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500">大便量</div>
         <div v-if="displayCard.key !== 'pee'" class="mt-2 flex flex-wrap gap-2">
           <var-chip
-            v-for="option in AMOUNTS"
+            v-for="option in amounts"
             :key="option"
             :type="draft.stool_amount === option ? 'primary' : 'default'"
             :plain="draft.stool_amount !== option"
@@ -209,7 +208,7 @@ function confirm(): void {
         <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500">形状</div>
         <div v-if="displayCard.key !== 'pee'" class="mt-2 flex flex-wrap gap-2">
           <var-chip
-            v-for="option in SHAPES"
+            v-for="option in shapes"
             :key="option"
             :type="draft.stool_shape === option ? 'primary' : 'default'"
             :plain="draft.stool_shape !== option"
@@ -222,7 +221,7 @@ function confirm(): void {
         <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500">颜色</div>
         <div v-if="displayCard.key !== 'pee'" class="mt-2 flex flex-wrap gap-2">
           <var-chip
-            v-for="option in COLORS"
+            v-for="option in colors"
             :key="option"
             :type="draft.stool_color === option ? 'primary' : 'default'"
             :plain="draft.stool_color !== option"

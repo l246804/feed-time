@@ -19,3 +19,21 @@ export function requireIsoTime(value: unknown): string {
   }
   return new Date(time).toISOString();
 }
+
+/** 可选的非负数字（未提供返回 undefined，非法返回 400）。 */
+export function optionalNonNegativeNumber(value: unknown, label: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw createError({ statusCode: 400, statusMessage: `${label} 必须是大于等于 0 的数字` });
+  }
+  return Math.round(value);
+}
+
+/** 可选的字符串数组（去空白、去重、截断到 20 条；非法返回 400）。 */
+export function optionalStringArray(value: unknown, label: string): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+    throw createError({ statusCode: 400, statusMessage: `${label} 必须是字符串数组` });
+  }
+  return [...new Set(value.map((item) => item.trim()).filter(Boolean))].slice(0, 20);
+}

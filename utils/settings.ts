@@ -28,3 +28,36 @@ export async function getOrCreateSettings(householdId: string): Promise<Househol
     quickNotes: JSON.parse(row.quick_notes) as string[],
   };
 }
+
+export interface UpdateSettingsInput {
+  householdId: string;
+  milkDefaultMl?: number;
+  waterDefaultMl?: number;
+  quickNotes?: string[];
+}
+
+/** 部分更新家庭设置（仅更新提供的字段）。 */
+export async function updateSettings(input: UpdateSettingsInput): Promise<HouseholdSettings> {
+  await ensureSchema();
+  const db = getDb();
+  await getOrCreateSettings(input.householdId);
+  if (input.milkDefaultMl !== undefined) {
+    await db.sql`
+      UPDATE household_setting SET milk_default_ml = ${input.milkDefaultMl}
+      WHERE household_id = ${input.householdId}
+    `;
+  }
+  if (input.waterDefaultMl !== undefined) {
+    await db.sql`
+      UPDATE household_setting SET water_default_ml = ${input.waterDefaultMl}
+      WHERE household_id = ${input.householdId}
+    `;
+  }
+  if (input.quickNotes !== undefined) {
+    await db.sql`
+      UPDATE household_setting SET quick_notes = ${JSON.stringify(input.quickNotes)}
+      WHERE household_id = ${input.householdId}
+    `;
+  }
+  return await getOrCreateSettings(input.householdId);
+}

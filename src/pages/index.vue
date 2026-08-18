@@ -25,6 +25,11 @@ const session = ref<Session | null>(loadSession());
 const babies = ref<{ id: string; name: string }[]>([]);
 const currentBabyId = ref(loadCurrentBabyId());
 const settings = ref<HouseholdSettings>({ milkDefaultMl: 10, waterDefaultMl: 10, quickNotes: [] });
+const dictionary = ref<{ amount: string[]; shape: string[]; color: string[] }>({
+  amount: ["少", "中", "多", "超多"],
+  shape: ["成形", "软", "稀", "水样"],
+  color: ["黄", "绿", "棕", "深色", "其他"],
+});
 const records = ref<RecordRow[]>([]);
 const activeCard = ref<RecordCard | null>(null);
 const sheetRecord = ref<RecordRow | null>(null);
@@ -80,6 +85,16 @@ async function loadSettings(): Promise<void> {
   settings.value = data.settings as HouseholdSettings;
 }
 
+async function loadDictionary(): Promise<void> {
+  if (!session.value) return;
+  const data = await getJson(`/api/dictionary?householdId=${session.value.householdId}`);
+  dictionary.value = {
+    amount: data.dictionary.amount.map((item: { label: string }) => item.label),
+    shape: data.dictionary.shape.map((item: { label: string }) => item.label),
+    color: data.dictionary.color.map((item: { label: string }) => item.label),
+  };
+}
+
 async function loadRecords(): Promise<void> {
   if (!currentBabyId.value) return;
   const data = await getJson(`/api/records?babyId=${currentBabyId.value}`);
@@ -107,7 +122,7 @@ onMounted(() => {
   if (session.value) {
     run(async () => {
       await loadBabies();
-      await Promise.all([loadSettings(), loadRecords()]);
+      await Promise.all([loadSettings(), loadDictionary(), loadRecords()]);
     });
   }
 });
@@ -416,6 +431,9 @@ function fmtDateTime(iso: string): string {
       :milk-default-ml="settings.milkDefaultMl"
       :water-default-ml="settings.waterDefaultMl"
       :quick-notes="settings.quickNotes"
+      :amounts="dictionary.amount"
+      :shapes="dictionary.shape"
+      :colors="dictionary.color"
       @submit="submitRecord"
     />
   </div>
