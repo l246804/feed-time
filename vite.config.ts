@@ -50,5 +50,6 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts", "src/**/*.test.ts"],
     hookTimeout: 120_000,
+    globalSetup: ["tests/helpers/global-setup.ts"],
   },
 });
