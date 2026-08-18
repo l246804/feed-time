@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import {
   clearSession,
+  clearCurrentBabyId,
   loadCurrentBabyId,
   loadSession,
   saveCurrentBabyId,
@@ -70,6 +71,8 @@ async function createHousehold(): Promise<void> {
       nickname: String(data.caregiver.nickname),
     };
     saveSession(session.value);
+    currentBabyId.value = null;
+    clearCurrentBabyId();
     formName.value = "";
     formNickname.value = "";
     await loadBabies();
@@ -90,6 +93,8 @@ async function joinHousehold(): Promise<void> {
       nickname: String(data.caregiver.nickname),
     };
     saveSession(session.value);
+    currentBabyId.value = null;
+    clearCurrentBabyId();
     joinCode.value = "";
     joinNickname.value = "";
     await loadBabies();
@@ -115,6 +120,8 @@ function switchBaby(id: string): void {
 
 function logout(): void {
   clearSession();
+  clearCurrentBabyId();
+  currentBabyId.value = null;
   session.value = null;
   babies.value = [];
 }

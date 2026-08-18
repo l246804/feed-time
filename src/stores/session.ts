@@ -33,3 +33,7 @@ export function loadCurrentBabyId(): string | null {
 export function saveCurrentBabyId(id: string): void {
   localStorage.setItem(BABY_KEY, id);
 }
+
+export function clearCurrentBabyId(): void {
+  localStorage.removeItem(BABY_KEY);
+}
