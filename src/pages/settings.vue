@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { fetchBabies, getJson, sendJson, syncCurrentBabyId } from "../api";
 import ThemeToggle from "../components/ThemeToggle.vue";
 import {
   clearCurrentBabyId,
@@ -46,55 +47,32 @@ const noteInput = ref("");
 const dictionary = ref<Record<string, DictionaryItem[]>>({ amount: [], shape: [], color: [] });
 const dictionaryInputs = ref<Record<string, string>>({ amount: "", shape: "", color: "" });
 
-async function sendJson(
-  path: string,
-  body: unknown,
-  method = "POST",
-): Promise<Record<string, any>> {
-  const res = await fetch(path, {
-    method,
-    headers: { "content-type": "application/json" },
-    ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(String(data.statusMessage ?? `HTTP ${res.status}`));
-  return data as Record<string, any>;
-}
-
 async function loadBabies(): Promise<void> {
   if (!session.value) return;
-  const data = await sendJson(
-    `/api/babies?householdId=${session.value.householdId}`,
-    undefined,
-    "GET",
-  );
-  babies.value = data.babies as Baby[];
+  babies.value = await fetchBabies(session.value.householdId);
+  const next = syncCurrentBabyId(babies.value, currentBabyId.value);
+  if (next !== currentBabyId.value) {
+    currentBabyId.value = next;
+    if (next) saveCurrentBabyId(next);
+  }
 }
 
 async function loadSettings(): Promise<void> {
   if (!session.value) return;
-  const data = await sendJson(
-    `/api/settings?householdId=${session.value.householdId}`,
-    undefined,
-    "GET",
-  );
-  milkDefaultMl.value = data.settings.milkDefaultMl as number;
-  waterDefaultMl.value = data.settings.waterDefaultMl as number;
-  quickNotes.value = data.settings.quickNotes as string[];
+  const data = await getJson<{
+    settings: { milkDefaultMl: number; waterDefaultMl: number; quickNotes: string[] };
+  }>(`/api/settings?householdId=${session.value.householdId}`);
+  milkDefaultMl.value = data.settings.milkDefaultMl;
+  waterDefaultMl.value = data.settings.waterDefaultMl;
+  quickNotes.value = data.settings.quickNotes;
 }
 
 async function loadDictionary(): Promise<void> {
   if (!session.value) return;
-  const data = await sendJson(
-    `/api/dictionary?householdId=${session.value.householdId}`,
-    undefined,
-    "GET",
-  );
-  dictionary.value = {
-    amount: data.dictionary.amount as DictionaryItem[],
-    shape: data.dictionary.shape as DictionaryItem[],
-    color: data.dictionary.color as DictionaryItem[],
-  };
+  const data = await getJson<{
+    dictionary: { amount: DictionaryItem[]; shape: DictionaryItem[]; color: DictionaryItem[] };
+  }>(`/api/dictionary?householdId=${session.value.householdId}`);
+  dictionary.value = data.dictionary;
 }
 
 async function run(action: () => Promise<void>): Promise<void> {
@@ -111,16 +89,19 @@ async function run(action: () => Promise<void>): Promise<void> {
 
 async function createHousehold(): Promise<void> {
   await run(async () => {
-    const data = await sendJson("/api/households", {
+    const data = await sendJson<{
+      household: { id: string; name: string; inviteCode: string };
+      caregiver: { id: string; nickname: string };
+    }>("/api/households", {
       name: formName.value,
       nickname: formNickname.value,
     });
     session.value = {
-      householdId: String(data.household.id),
-      householdName: String(data.household.name),
-      inviteCode: String(data.household.inviteCode),
-      caregiverId: String(data.caregiver.id),
-      nickname: String(data.caregiver.nickname),
+      householdId: data.household.id,
+      householdName: data.household.name,
+      inviteCode: data.household.inviteCode,
+      caregiverId: data.caregiver.id,
+      nickname: data.caregiver.nickname,
     };
     saveSession(session.value);
     currentBabyId.value = null;
@@ -133,16 +114,19 @@ async function createHousehold(): Promise<void> {
 
 async function joinHousehold(): Promise<void> {
   await run(async () => {
-    const data = await sendJson("/api/households/join", {
+    const data = await sendJson<{
+      household: { id: string; name: string };
+      caregiver: { id: string; nickname: string };
+    }>("/api/households/join", {
       code: joinCode.value,
       nickname: joinNickname.value,
     });
     session.value = {
-      householdId: String(data.household.id),
-      householdName: String(data.household.name),
+      householdId: data.household.id,
+      householdName: data.household.name,
       inviteCode: "",
-      caregiverId: String(data.caregiver.id),
-      nickname: String(data.caregiver.nickname),
+      caregiverId: data.caregiver.id,
+      nickname: data.caregiver.nickname,
     };
     saveSession(session.value);
     currentBabyId.value = null;
@@ -156,11 +140,11 @@ async function joinHousehold(): Promise<void> {
 async function addBaby(): Promise<void> {
   if (!session.value) return;
   await run(async () => {
-    const data = await sendJson("/api/babies", {
+    const data = await sendJson<{ baby: Baby }>("/api/babies", {
       householdId: session.value!.householdId,
       name: babyName.value,
     });
-    babies.value.push(data.baby as Baby);
+    babies.value.push(data.baby);
     babyName.value = "";
   });
 }
@@ -168,7 +152,9 @@ async function addBaby(): Promise<void> {
 async function saveDefaults(): Promise<void> {
   if (!session.value) return;
   await run(async () => {
-    const data = await sendJson(
+    const data = await sendJson<{
+      settings: { milkDefaultMl: number; waterDefaultMl: number };
+    }>(
       "/api/settings",
       {
         householdId: session.value!.householdId,
@@ -177,8 +163,8 @@ async function saveDefaults(): Promise<void> {
       },
       "PUT",
     );
-    milkDefaultMl.value = data.settings.milkDefaultMl as number;
-    waterDefaultMl.value = data.settings.waterDefaultMl as number;
+    milkDefaultMl.value = data.settings.milkDefaultMl;
+    waterDefaultMl.value = data.settings.waterDefaultMl;
   });
 }
 
@@ -188,12 +174,12 @@ async function addQuickNote(): Promise<void> {
   if (!note) return;
   await run(async () => {
     const next = [...quickNotes.value, note];
-    const data = await sendJson(
+    const data = await sendJson<{ settings: { quickNotes: string[] } }>(
       "/api/settings",
       { householdId: session.value!.householdId, quickNotes: next },
       "PUT",
     );
-    quickNotes.value = data.settings.quickNotes as string[];
+    quickNotes.value = data.settings.quickNotes;
     noteInput.value = "";
   });
 }
@@ -202,12 +188,12 @@ async function removeQuickNote(note: string): Promise<void> {
   if (!session.value) return;
   await run(async () => {
     const next = quickNotes.value.filter((item) => item !== note);
-    const data = await sendJson(
+    const data = await sendJson<{ settings: { quickNotes: string[] } }>(
       "/api/settings",
       { householdId: session.value!.householdId, quickNotes: next },
       "PUT",
     );
-    quickNotes.value = data.settings.quickNotes as string[];
+    quickNotes.value = data.settings.quickNotes;
   });
 }
 
@@ -216,19 +202,19 @@ async function addDictionaryItem(kind: string): Promise<void> {
   const label = dictionaryInputs.value[kind]?.trim();
   if (!label) return;
   await run(async () => {
-    const data = await sendJson("/api/dictionary", {
+    const data = await sendJson<{ item: DictionaryItem }>("/api/dictionary", {
       householdId: session.value!.householdId,
       kind,
       label,
     });
-    dictionary.value[kind].push(data.item as DictionaryItem);
+    dictionary.value[kind].push(data.item);
     dictionaryInputs.value[kind] = "";
   });
 }
 
 async function removeDictionaryItem(kind: string, id: string): Promise<void> {
   await run(async () => {
-    await sendJson(`/api/dictionary/${id}`, undefined, "DELETE");
+    await sendJson<{ ok: boolean }>(`/api/dictionary/${id}`, undefined, "DELETE");
     dictionary.value[kind] = dictionary.value[kind].filter((item) => item.id !== id);
   });
 }

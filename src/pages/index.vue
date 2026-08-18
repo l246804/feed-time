@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import RecordSheet, { type RecordCard } from "../components/RecordSheet.vue";
+import { fetchBabies, getJson, sendJson, syncCurrentBabyId } from "../api";
+import { RECORD_CARDS, type RecordCard } from "../cards";
+import RecordSheet from "../components/RecordSheet.vue";
 import ThemeToggle from "../components/ThemeToggle.vue";
 import { loadCurrentBabyId, loadSession, saveCurrentBabyId, type Session } from "../stores/session";
 import type {
@@ -10,17 +12,6 @@ import type {
   RecordType,
   RecordVersionRow,
 } from "../types/record";
-
-const CARDS: RecordCard[] = [
-  { key: "breast", label: "母乳亲喂", icon: "🍼", type: "feed" },
-  { key: "milk", label: "奶粉", icon: "🥛", type: "feed" },
-  { key: "water", label: "喝水", icon: "💧", type: "feed" },
-  { key: "solid", label: "辅食", icon: "🍚", type: "feed" },
-  { key: "pee", label: "小便", icon: "💦", type: "diaper" },
-  { key: "poo", label: "大便", icon: "🟤", type: "diaper" },
-  { key: "mixed", label: "混合尿布", icon: "🚼", type: "diaper" },
-  { key: "temp", label: "体温", icon: "🌡️", type: "temperature" },
-];
 
 const session = ref<Session | null>(loadSession());
 const babies = ref<{ id: string; name: string }[]>([]);
@@ -48,63 +39,54 @@ const currentBaby = computed(
   () => babies.value.find((baby) => baby.id === currentBabyId.value) ?? null,
 );
 
-async function getJson(path: string): Promise<Record<string, any>> {
-  const res = await fetch(path);
-  const data = await res.json();
-  if (!res.ok) throw new Error(String(data.statusMessage ?? `HTTP ${res.status}`));
-  return data as Record<string, any>;
-}
-
-async function sendJson(
-  path: string,
-  body: unknown,
-  method = "POST",
-): Promise<Record<string, any>> {
-  const res = await fetch(path, {
-    method,
-    headers: { "content-type": "application/json" },
-    ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(String(data.statusMessage ?? `HTTP ${res.status}`));
-  return data as Record<string, any>;
-}
-
 async function loadBabies(): Promise<void> {
   if (!session.value) return;
-  const data = await getJson(`/api/babies?householdId=${session.value.householdId}`);
-  babies.value = data.babies as { id: string; name: string }[];
-  if (babies.value.length > 0 && !babies.value.some((baby) => baby.id === currentBabyId.value)) {
-    currentBabyId.value = babies.value[0].id;
-    saveCurrentBabyId(currentBabyId.value);
+  babies.value = await fetchBabies(session.value.householdId);
+  const next = syncCurrentBabyId(babies.value, currentBabyId.value);
+  if (next !== currentBabyId.value) {
+    currentBabyId.value = next;
+    if (next) saveCurrentBabyId(next);
   }
 }
 
 async function loadSettings(): Promise<void> {
   if (!session.value) return;
-  const data = await getJson(`/api/settings?householdId=${session.value.householdId}`);
-  settings.value = data.settings as HouseholdSettings;
+  const data = await getJson<{ settings: HouseholdSettings }>(
+    `/api/settings?householdId=${session.value.householdId}`,
+  );
+  settings.value = data.settings;
 }
 
 async function loadDictionary(): Promise<void> {
   if (!session.value) return;
-  const data = await getJson(`/api/dictionary?householdId=${session.value.householdId}`);
+  const data = await getJson<{
+    dictionary: {
+      amount: { label: string }[];
+      shape: { label: string }[];
+      color: { label: string }[];
+    };
+  }>(`/api/dictionary?householdId=${session.value.householdId}`);
   dictionary.value = {
-    amount: data.dictionary.amount.map((item: { label: string }) => item.label),
-    shape: data.dictionary.shape.map((item: { label: string }) => item.label),
-    color: data.dictionary.color.map((item: { label: string }) => item.label),
+    amount: data.dictionary.amount.map((item) => item.label),
+    shape: data.dictionary.shape.map((item) => item.label),
+    color: data.dictionary.color.map((item) => item.label),
   };
 }
 
 async function loadRecords(): Promise<void> {
   if (!currentBabyId.value) return;
-  const data = await getJson(`/api/records?babyId=${currentBabyId.value}`);
-  records.value = data.records as RecordRow[];
+  const now = new Date();
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const data = await getJson<{ records: RecordRow[] }>(
+    `/api/records?babyId=${currentBabyId.value}&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
+  );
+  records.value = data.records;
 }
 
 async function loadVersions(id: string): Promise<void> {
-  const data = await getJson(`/api/records/${id}/versions`);
-  versions.value = data.versions as RecordVersionRow[];
+  const data = await getJson<{ versions: RecordVersionRow[] }>(`/api/records/${id}/versions`);
+  versions.value = data.versions;
 }
 
 async function run(action: () => Promise<void>): Promise<void> {
@@ -162,9 +144,9 @@ async function submitRecord(payload: {
 }): Promise<void> {
   if (!session.value) return;
   await run(async () => {
-    let updated: Record<string, any>;
+    let updated: { record: RecordRow };
     if (payload.recordId) {
-      updated = await sendJson(
+      updated = await sendJson<{ record: RecordRow }>(
         `/api/records/${payload.recordId}`,
         {
           data: payload.data,
@@ -174,7 +156,7 @@ async function submitRecord(payload: {
         "PATCH",
       );
     } else {
-      updated = await sendJson("/api/records", {
+      updated = await sendJson<{ record: RecordRow }>("/api/records", {
         babyId: currentBabyId.value,
         caregiverId: session.value!.caregiverId,
         type: payload.type,
@@ -186,7 +168,7 @@ async function submitRecord(payload: {
     sheetRecord.value = null;
     await loadRecords();
     if (payload.recordId && selectedRecord.value?.id === payload.recordId) {
-      selectedRecord.value = updated.record as RecordRow;
+      selectedRecord.value = updated.record;
       detailShow.value = true;
       await loadVersions(payload.recordId);
     }
@@ -196,11 +178,14 @@ async function submitRecord(payload: {
 async function confirmVoid(): Promise<void> {
   if (!selectedRecord.value) return;
   await run(async () => {
-    const data = await sendJson(`/api/records/${selectedRecord.value!.id}/void`, {
-      changedBy: session.value?.caregiverId,
-    });
+    const data = await sendJson<{ record: RecordRow }>(
+      `/api/records/${selectedRecord.value!.id}/void`,
+      {
+        changedBy: session.value?.caregiverId,
+      },
+    );
     voidShow.value = false;
-    selectedRecord.value = data.record as RecordRow;
+    selectedRecord.value = data.record;
     await loadRecords();
     await loadVersions(data.record.id);
   });
@@ -296,7 +281,7 @@ function fmtDateTime(iso: string): string {
     <main v-if="session && currentBaby" class="mx-auto w-full max-w-3xl px-4 pb-8">
       <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <button
-          v-for="card in CARDS"
+          v-for="card in RECORD_CARDS"
           :key="card.key"
           class="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white text-sm font-semibold text-gray-700 active:scale-95 active:bg-blue-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:active:bg-gray-700"
           @click="openSheet(card)"

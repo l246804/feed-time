@@ -4,6 +4,7 @@ import * as echarts from "echarts/core";
 import { BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
+import { fetchBabies, getJson, syncCurrentBabyId } from "../api";
 import ThemeToggle from "../components/ThemeToggle.vue";
 import { loadCurrentBabyId, loadSession, saveCurrentBabyId, type Session } from "../stores/session";
 import { isDark } from "../theme";
@@ -25,30 +26,24 @@ let chart: echarts.ECharts | null = null;
 
 const latest = computed(() => stats.value[stats.value.length - 1] ?? null);
 
-async function getJson(path: string): Promise<Record<string, any>> {
-  const res = await fetch(path);
-  const data = await res.json();
-  if (!res.ok) throw new Error(String(data.statusMessage ?? `HTTP ${res.status}`));
-  return data as Record<string, any>;
-}
-
 async function loadBabies(): Promise<void> {
   if (!session.value) return;
-  const data = await getJson(`/api/babies?householdId=${session.value.householdId}`);
-  babies.value = data.babies as { id: string; name: string }[];
-  if (babies.value.length > 0 && !babies.value.some((baby) => baby.id === currentBabyId.value)) {
-    currentBabyId.value = babies.value[0].id;
-    saveCurrentBabyId(currentBabyId.value);
+  babies.value = await fetchBabies(session.value.householdId);
+  const next = syncCurrentBabyId(babies.value, currentBabyId.value);
+  if (next !== currentBabyId.value) {
+    currentBabyId.value = next;
+    if (next) saveCurrentBabyId(next);
   }
 }
 
 async function loadStats(): Promise<void> {
   if (!currentBabyId.value) return;
-  const data = await getJson(
-    `/api/stats?babyId=${currentBabyId.value}&granularity=${granularity.value}`,
-  );
-  stats.value = data.stats as StatsBucket[];
-  temperatures.value = data.recentTemperatures as StatsResult["recentTemperatures"];
+  const data = await getJson<{
+    stats: StatsBucket[];
+    recentTemperatures: StatsResult["recentTemperatures"];
+  }>(`/api/stats?babyId=${currentBabyId.value}&granularity=${granularity.value}`);
+  stats.value = data.stats;
+  temperatures.value = data.recentTemperatures;
   await nextTick();
   renderChart();
 }

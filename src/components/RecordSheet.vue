@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import { cardIcon, cardLabel, type RecordCard } from "../cards";
 import type { RecordData, RecordRow, RecordType } from "../types/record";
-
-export interface RecordCard {
-  key: string;
-  label: string;
-  icon: string;
-  type: RecordType;
-}
 
 const props = defineProps<{
   show: boolean;
@@ -34,28 +28,6 @@ const emit = defineEmits<{
   ): void;
 }>();
 
-const CARD_LABELS: Record<string, string> = {
-  breast: "母乳亲喂",
-  milk: "奶粉",
-  water: "喝水",
-  solid: "辅食",
-  pee: "小便",
-  poo: "大便",
-  mixed: "混合尿布",
-  temp: "体温",
-};
-
-const CARD_ICONS: Record<string, string> = {
-  breast: "🍼",
-  milk: "🥛",
-  water: "💧",
-  solid: "🍚",
-  pee: "💦",
-  poo: "🟤",
-  mixed: "🚼",
-  temp: "🌡️",
-};
-
 function cardFromRecord(record: RecordRow): RecordCard {
   const data = record.data;
   if (record.type === "feed") {
@@ -66,14 +38,14 @@ function cardFromRecord(record: RecordRow): RecordCard {
         : data.water_ml
           ? "water"
           : "solid";
-    return { key, label: `编辑${CARD_LABELS[key]}`, icon: CARD_ICONS[key], type: "feed" };
+    return { key, label: `编辑${cardLabel(key)}`, icon: cardIcon(key), type: "feed" };
   }
   if (record.type === "diaper") {
     const key =
       data.stool_amount && data.urine_amount ? "mixed" : data.stool_amount ? "poo" : "pee";
-    return { key, label: `编辑${CARD_LABELS[key]}`, icon: CARD_ICONS[key], type: "diaper" };
+    return { key, label: `编辑${cardLabel(key)}`, icon: cardIcon(key), type: "diaper" };
   }
-  return { key: "temp", label: "编辑体温", icon: CARD_ICONS.temp, type: "temperature" };
+  return { key: "temp", label: "编辑体温", icon: cardIcon("temp"), type: "temperature" };
 }
 
 const displayCard = computed<RecordCard | null>(() =>
