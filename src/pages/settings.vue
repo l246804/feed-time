@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import ThemeToggle from "../components/ThemeToggle.vue";
 import {
   clearCurrentBabyId,
   clearSession,
@@ -258,15 +259,27 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-md p-6">
-    <h1 class="text-xl font-bold">家庭设置</h1>
-    <router-link to="/" class="mt-2 inline-block text-sm text-blue-600">← 返回记录页</router-link>
+  <div class="mx-auto w-full max-w-lg p-6 md:max-w-2xl">
+    <div class="flex items-center justify-between">
+      <h1 class="text-xl font-bold text-gray-800 dark:text-gray-100">家庭设置</h1>
+      <ThemeToggle />
+    </div>
+    <router-link to="/" class="mt-2 inline-block text-sm text-blue-600 dark:text-blue-400">
+      ← 返回记录页
+    </router-link>
 
-    <p v-if="error" class="mt-4 rounded bg-red-50 p-2 text-sm text-red-600">{{ error }}</p>
+    <p
+      v-if="error"
+      class="mt-4 rounded bg-red-50 p-2 text-sm text-red-600 dark:bg-red-950/50 dark:text-red-400"
+    >
+      {{ error }}
+    </p>
 
     <template v-if="!session">
-      <section class="mt-6 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 class="font-semibold">创建家庭</h2>
+      <section
+        class="mt-6 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <h2 class="font-semibold text-gray-800 dark:text-gray-100">创建家庭</h2>
         <var-input v-model="formName" placeholder="家庭名称（如：团团家）" class="mt-3" />
         <var-input v-model="formNickname" placeholder="你的昵称（如：妈妈）" class="mt-3" />
         <var-button type="primary" block :loading="busy" class="mt-4" @click="createHousehold">
@@ -274,8 +287,10 @@ onMounted(() => {
         </var-button>
       </section>
 
-      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 class="font-semibold">加入家庭</h2>
+      <section
+        class="mt-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <h2 class="font-semibold text-gray-800 dark:text-gray-100">加入家庭</h2>
         <var-input v-model="joinCode" placeholder="邀请码" class="mt-3" />
         <var-input v-model="joinNickname" placeholder="你的昵称" class="mt-3" />
         <var-button type="primary" block :loading="busy" class="mt-4" @click="joinHousehold">
@@ -285,22 +300,28 @@ onMounted(() => {
     </template>
 
     <template v-else>
-      <section class="mt-6 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 class="font-semibold">{{ session.householdName }}</h2>
-        <p class="mt-2 text-sm text-gray-500">
+      <section
+        class="mt-6 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <h2 class="font-semibold text-gray-800 dark:text-gray-100">{{ session.householdName }}</h2>
+        <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
           邀请码：<span class="font-mono font-semibold">{{ session.inviteCode }}</span>
         </p>
-        <p class="mt-1 text-sm text-gray-500">当前照护者：{{ session.nickname }}</p>
+        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          当前照护者：{{ session.nickname }}
+        </p>
         <div class="mt-3 flex gap-2">
           <var-button size="small" @click="copyInviteCode">复制邀请码</var-button>
           <var-button size="small" text @click="logout">退出</var-button>
         </div>
       </section>
 
-      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 class="font-semibold">宝宝</h2>
+      <section
+        class="mt-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <h2 class="font-semibold text-gray-800 dark:text-gray-100">宝宝</h2>
         <div v-for="baby in babies" :key="baby.id" class="mt-2 flex items-center justify-between">
-          <span>{{ baby.name }}</span>
+          <span class="text-gray-700 dark:text-gray-200">{{ baby.name }}</span>
           <var-button
             size="small"
             :type="currentBabyId === baby.id ? 'primary' : 'default'"
@@ -315,14 +336,16 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 class="font-semibold">记录默认值</h2>
+      <section
+        class="mt-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <h2 class="font-semibold text-gray-800 dark:text-gray-100">记录默认值</h2>
         <div class="mt-3 flex items-center justify-between">
-          <span class="text-sm text-gray-600">奶粉默认量（ml）</span>
+          <span class="text-sm text-gray-600 dark:text-gray-300">奶粉默认量（ml）</span>
           <var-counter v-model="milkDefaultMl" :min="0" :step="5" />
         </div>
         <div class="mt-3 flex items-center justify-between">
-          <span class="text-sm text-gray-600">喝水默认量（ml）</span>
+          <span class="text-sm text-gray-600 dark:text-gray-300">喝水默认量（ml）</span>
           <var-counter v-model="waterDefaultMl" :min="0" :step="5" />
         </div>
         <var-button type="primary" block :loading="busy" class="mt-4" @click="saveDefaults">
@@ -330,9 +353,13 @@ onMounted(() => {
         </var-button>
       </section>
 
-      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 class="font-semibold">快捷备注</h2>
-        <p class="mt-1 text-xs text-gray-400">记录界面的快捷区只在有备注时显示</p>
+      <section
+        class="mt-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <h2 class="font-semibold text-gray-800 dark:text-gray-100">快捷备注</h2>
+        <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
+          记录界面的快捷区只在有备注时显示
+        </p>
         <div v-if="quickNotes.length" class="mt-3 flex flex-wrap gap-2">
           <var-chip v-for="note in quickNotes" :key="note" closeable @close="removeQuickNote(note)">
             {{ note }}
@@ -344,10 +371,12 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 class="font-semibold">护理字典</h2>
+      <section
+        class="mt-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <h2 class="font-semibold text-gray-800 dark:text-gray-100">护理字典</h2>
         <div v-for="kind in DICTIONARY_KINDS" :key="kind.key" class="mt-4">
-          <div class="text-sm font-medium text-gray-700">{{ kind.label }}</div>
+          <div class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ kind.label }}</div>
           <div v-if="dictionary[kind.key].length" class="mt-2 flex flex-wrap gap-2">
             <var-chip
               v-for="item in dictionary[kind.key]"

@@ -13,7 +13,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await stopServer(testServer.server);
+  if (testServer) await stopServer(testServer.server);
 });
 
 describe("家庭与宝宝 API", () => {

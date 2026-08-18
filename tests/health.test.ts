@@ -10,7 +10,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await stopServer(testServer.server);
+  if (testServer) await stopServer(testServer.server);
 });
 
 describe("生产服务冒烟", () => {
@@ -34,5 +34,30 @@ describe("生产服务冒烟", () => {
     const css = await cssRes.text();
     expect(css).toContain("min-h-screen");
     expect(css).toContain("i-local-bottle");
+  });
+
+  it("PWA 外壳：manifest 与图标可访问、无 Service Worker", async () => {
+    const manifestRes = await fetch(`${testServer.base}/manifest.webmanifest`);
+    expect(manifestRes.status).toBe(200);
+    const manifest = (await manifestRes.json()) as {
+      display: string;
+      icons: { src: string }[];
+    };
+    expect(manifest.display).toBe("fullscreen");
+    expect(manifest.icons.length).toBeGreaterThan(0);
+
+    const iconRes = await fetch(`${testServer.base}/icons/icon-192.png`);
+    expect(iconRes.status).toBe(200);
+    expect(iconRes.headers.get("content-type")).toContain("image/png");
+
+    const html = await (await fetch(`${testServer.base}/`)).text();
+    expect(html).toContain('rel="manifest"');
+    expect(html).not.toContain("serviceWorker");
+  });
+
+  it("深色模式与平板响应式样式已生成", async () => {
+    const css = await (await fetch(`${testServer.base}/assets/uno.css`)).text();
+    expect(css).toContain(".dark .dark\\:bg-gray-900");
+    expect(css).toContain("md\\:grid-cols-4");
   });
 });

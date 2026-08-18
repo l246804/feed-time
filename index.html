@@ -3,9 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#4f7cff" />
+    <meta name="description" content="喂时 · 喂养记录 — 家庭照护者共同记录宝宝喂养、尿布与体温" />
     <title>喂时 · 喂养记录</title>
+    <script>
+      // 首帧前应用深色模式，避免页面闪白（无 Service Worker，纯本地偏好）
+      (function () {
+        try {
+          var mode = localStorage.getItem("feedtime.theme") || "system";
+          var dark =
+            mode === "dark" ||
+            (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+        } catch (e) {
+          /* localStorage 不可用时保持默认浅色 */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

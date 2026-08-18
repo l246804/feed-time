@@ -139,38 +139,42 @@ function confirm(): void {
     :close-on-click-overlay="true"
     @update:show="(value: boolean) => emit('update:show', value)"
   >
-    <div v-if="displayCard" class="rounded-t-2xl bg-white p-5 pb-8">
-      <h3 class="text-base font-semibold text-gray-800">
+    <div v-if="displayCard" class="rounded-t-2xl bg-white p-5 pb-8 dark:bg-gray-800">
+      <h3 class="text-base font-semibold text-gray-800 dark:text-gray-100">
         {{ displayCard.icon }} {{ displayCard.label }}
       </h3>
-      <p class="mt-1 text-xs text-gray-400">时间默认当前，可改（补记）</p>
+      <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">时间默认当前，可改（补记）</p>
 
       <div class="mt-3 flex items-center justify-between">
-        <span class="text-xs text-gray-500">时间</span>
+        <span class="text-xs text-gray-500 dark:text-gray-400">时间</span>
         <input
           v-model="timeText"
           type="datetime-local"
-          class="rounded border border-gray-200 px-2 py-1 text-sm text-gray-700"
+          class="rounded border border-gray-200 bg-white px-2 py-1 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
         />
       </div>
 
       <template v-if="displayCard.key === 'breast'">
-        <div class="mt-4 text-xs text-gray-500">时长（分钟）</div>
+        <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">时长（分钟）</div>
         <var-counter v-model="draft.breast_min" :min="0" :step="5" class="mt-2" />
       </template>
 
       <template v-else-if="displayCard.key === 'milk'">
-        <div class="mt-4 text-xs text-gray-500">量（ml，默认 {{ milkDefaultMl }}）</div>
+        <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">
+          量（ml，默认 {{ milkDefaultMl }}）
+        </div>
         <var-counter v-model="draft.milk_ml" :min="0" :step="10" class="mt-2" />
       </template>
 
       <template v-else-if="displayCard.key === 'water'">
-        <div class="mt-4 text-xs text-gray-500">量（ml，默认 {{ waterDefaultMl }}）</div>
+        <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">
+          量（ml，默认 {{ waterDefaultMl }}）
+        </div>
         <var-counter v-model="draft.water_ml" :min="0" :step="10" class="mt-2" />
       </template>
 
       <template v-else-if="displayCard.key === 'solid'">
-        <div class="mt-4 text-xs text-gray-500">次数</div>
+        <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">次数</div>
         <var-counter v-model="draft.solid_count" :min="0" :step="1" class="mt-2" />
       </template>
 
@@ -179,7 +183,9 @@ function confirm(): void {
           displayCard.key === 'pee' || displayCard.key === 'poo' || displayCard.key === 'mixed'
         "
       >
-        <div v-if="displayCard.key !== 'poo'" class="mt-4 text-xs text-gray-500">小便量</div>
+        <div v-if="displayCard.key !== 'poo'" class="mt-4 text-xs text-gray-500 dark:text-gray-400">
+          小便量
+        </div>
         <div v-if="displayCard.key !== 'poo'" class="mt-2 flex flex-wrap gap-2">
           <var-chip
             v-for="option in amounts"
@@ -192,7 +198,9 @@ function confirm(): void {
           </var-chip>
         </div>
 
-        <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500">大便量</div>
+        <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500 dark:text-gray-400">
+          大便量
+        </div>
         <div v-if="displayCard.key !== 'pee'" class="mt-2 flex flex-wrap gap-2">
           <var-chip
             v-for="option in amounts"
@@ -205,7 +213,9 @@ function confirm(): void {
           </var-chip>
         </div>
 
-        <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500">形状</div>
+        <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500 dark:text-gray-400">
+          形状
+        </div>
         <div v-if="displayCard.key !== 'pee'" class="mt-2 flex flex-wrap gap-2">
           <var-chip
             v-for="option in shapes"
@@ -218,7 +228,9 @@ function confirm(): void {
           </var-chip>
         </div>
 
-        <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500">颜色</div>
+        <div v-if="displayCard.key !== 'pee'" class="mt-4 text-xs text-gray-500 dark:text-gray-400">
+          颜色
+        </div>
         <div v-if="displayCard.key !== 'pee'" class="mt-2 flex flex-wrap gap-2">
           <var-chip
             v-for="option in colors"
@@ -233,7 +245,7 @@ function confirm(): void {
       </template>
 
       <template v-else-if="displayCard.key === 'temp'">
-        <div class="mt-4 text-xs text-gray-500">体温（°C）</div>
+        <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">体温（°C）</div>
         <var-counter
           v-model="draft.celsius"
           :min="30"
@@ -244,7 +256,7 @@ function confirm(): void {
         />
       </template>
 
-      <div class="mt-4 text-xs text-gray-500">
+      <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">
         备注<span v-if="quickNotes.length">（快捷备注）</span>
       </div>
       <var-input v-model="draft.note" placeholder="补充说明（可选）" class="mt-2" />

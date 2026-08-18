@@ -27,7 +27,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await stopServer(testServer.server);
+  if (testServer) await stopServer(testServer.server);
 });
 
 describe("统计 API", () => {

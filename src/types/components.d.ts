@@ -11,9 +11,16 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    RecordSheet: typeof import('./../components/RecordSheet.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    ThemeToggle: typeof import('./../components/ThemeToggle.vue')['default']
     VarButton: typeof import('@varlet/ui')['_ButtonComponent']
+    VarChip: typeof import('@varlet/ui')['_ChipComponent']
+    VarCounter: typeof import('@varlet/ui')['_CounterComponent']
+    VarDialog: typeof import('@varlet/ui')['_DialogComponent']
     VarInput: typeof import('@varlet/ui')['_InputComponent']
+    VarPopup: typeof import('@varlet/ui')['_PopupComponent']
+    VarStyleProvider: typeof import('@varlet/ui')['_StyleProviderComponent']
   }
 }

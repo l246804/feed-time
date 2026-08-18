@@ -1,0 +1,8 @@
+/* 原生控件（输入框、滚动条）跟随深浅色 */
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}

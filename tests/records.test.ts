@@ -23,7 +23,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await stopServer(testServer.server);
+  if (testServer) await stopServer(testServer.server);
 });
 
 describe("记录 API", () => {
@@ -55,6 +55,22 @@ describe("记录 API", () => {
     });
     expect(status).toBe(200);
     expect(data.record.occurredAt).toBe(backfill);
+  });
+
+  it("混合喂养：同一条记录同时含亲喂/奶粉/水/辅食", async () => {
+    const { status, data } = await postJson(testServer.base, "/api/records", {
+      babyId,
+      caregiverId,
+      type: "feed",
+      data: { breast_min: 10, milk_ml: 90, water_ml: 20, solid_count: 1 },
+    });
+    expect(status).toBe(200);
+    expect(data.record.data).toMatchObject({
+      breast_min: 10,
+      milk_ml: 90,
+      water_ml: 20,
+      solid_count: 1,
+    });
   });
 
   it("校验失败：未知字段/负数/空数据/非法类型返回 400", async () => {
