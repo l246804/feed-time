@@ -92,4 +92,19 @@ describe("家庭与宝宝 API", () => {
     });
     expect(unknown.status).toBe(404);
   });
+
+  it("读取家庭设置返回默认值（奶粉/喝水 10ml，快捷备注空）", async () => {
+    const created = await postJson(testServer.base, "/api/households", {
+      name: "设置家",
+      nickname: "妈妈",
+    });
+    const res = await fetch(
+      `${testServer.base}/api/settings?householdId=${created.data.household.id}`,
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.settings.milkDefaultMl).toBe(10);
+    expect(data.settings.waterDefaultMl).toBe(10);
+    expect(data.settings.quickNotes).toEqual([]);
+  });
 });

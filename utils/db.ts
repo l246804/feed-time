@@ -46,11 +46,28 @@ CREATE TABLE IF NOT EXISTS record_version (
   changed_at TEXT NOT NULL,
   FOREIGN KEY (record_id) REFERENCES record(id)
 );
+CREATE TABLE IF NOT EXISTS household_setting (
+  household_id TEXT PRIMARY KEY,
+  milk_default_ml INTEGER NOT NULL DEFAULT 10,
+  water_default_ml INTEGER NOT NULL DEFAULT 10,
+  quick_notes TEXT NOT NULL DEFAULT '[]',
+  FOREIGN KEY (household_id) REFERENCES household(id)
+);
 `;
 
 async function initSchema() {
   const db = useDatabase();
   await db.exec(SCHEMA_SQL);
+  await migrateSchema(db);
+}
+
+/** 轻量迁移：早期开发库可能缺列，幂等地补齐。 */
+async function migrateSchema(db: ReturnType<typeof useDatabase>): Promise<void> {
+  const { rows = [] } = await db.sql`PRAGMA table_info(caregiver)`;
+  const columns = rows.map((row) => String((row as { name: string }).name));
+  if (!columns.includes("device_key")) {
+    await db.exec("ALTER TABLE caregiver ADD COLUMN device_key TEXT");
+  }
 }
 
 /** 确保表结构已就绪（幂等、进程内只执行一次）。 */
