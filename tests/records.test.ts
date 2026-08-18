@@ -86,17 +86,26 @@ describe("记录 API", () => {
     });
     const id = created.data.record.id as string;
 
-    const patched = await fetch(`${testServer.base}/api/records/${id}`, {
+    const patchedOnce = await fetch(`${testServer.base}/api/records/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ data: { milk_ml: 120 }, changedBy: caregiverId }),
     }).then((r) => r.json());
-    expect(patched.record.version).toBe(2);
-    expect(patched.record.data.milk_ml).toBe(120);
+    expect(patchedOnce.record.version).toBe(2);
+    expect(patchedOnce.record.data.milk_ml).toBe(120);
+
+    const patchedTwice = await fetch(`${testServer.base}/api/records/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ data: { milk_ml: 150 }, changedBy: caregiverId }),
+    }).then((r) => r.json());
+    expect(patchedTwice.record.version).toBe(3);
+    expect(patchedTwice.record.data.milk_ml).toBe(150);
 
     const versions = await getJson(testServer.base, `/api/records/${id}/versions`);
-    expect(versions.data.versions).toHaveLength(1);
+    expect(versions.data.versions).toHaveLength(2);
     expect(versions.data.versions[0].snapshot.data.milk_ml).toBe(90);
+    expect(versions.data.versions[1].snapshot.data.milk_ml).toBe(120);
   });
 
   it("作废后不可再编辑，重复作废返回 409", async () => {

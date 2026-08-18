@@ -23,3 +23,9 @@ export interface HouseholdSettings {
   waterDefaultMl: number;
   quickNotes: string[];
 }
+
+export interface RecordVersionRow {
+  snapshot: RecordRow;
+  changedBy: string;
+  changedAt: string;
+}

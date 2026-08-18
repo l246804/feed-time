@@ -2,7 +2,13 @@
 import { computed, onMounted, ref } from "vue";
 import RecordSheet, { type RecordCard } from "../components/RecordSheet.vue";
 import { loadCurrentBabyId, loadSession, saveCurrentBabyId, type Session } from "../stores/session";
-import type { HouseholdSettings, RecordData, RecordRow, RecordType } from "../types/record";
+import type {
+  HouseholdSettings,
+  RecordData,
+  RecordRow,
+  RecordType,
+  RecordVersionRow,
+} from "../types/record";
 
 const CARDS: RecordCard[] = [
   { key: "breast", label: "母乳亲喂", icon: "🍼", type: "feed" },
@@ -21,9 +27,16 @@ const currentBabyId = ref(loadCurrentBabyId());
 const settings = ref<HouseholdSettings>({ milkDefaultMl: 10, waterDefaultMl: 10, quickNotes: [] });
 const records = ref<RecordRow[]>([]);
 const activeCard = ref<RecordCard | null>(null);
+const sheetRecord = ref<RecordRow | null>(null);
 const sheetShow = ref(false);
 const error = ref("");
 const loading = ref(false);
+
+const selectedRecord = ref<RecordRow | null>(null);
+const versions = ref<RecordVersionRow[]>([]);
+const detailShow = ref(false);
+const voidShow = ref(false);
+const selectedVersionIndex = ref(-1);
 
 const currentBaby = computed(
   () => babies.value.find((baby) => baby.id === currentBabyId.value) ?? null,
@@ -36,11 +49,15 @@ async function getJson(path: string): Promise<Record<string, any>> {
   return data as Record<string, any>;
 }
 
-async function postJson(path: string, body: unknown): Promise<Record<string, any>> {
+async function sendJson(
+  path: string,
+  body: unknown,
+  method = "POST",
+): Promise<Record<string, any>> {
   const res = await fetch(path, {
-    method: "POST",
+    method,
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(String(data.statusMessage ?? `HTTP ${res.status}`));
@@ -69,6 +86,11 @@ async function loadRecords(): Promise<void> {
   records.value = data.records as RecordRow[];
 }
 
+async function loadVersions(id: string): Promise<void> {
+  const data = await getJson(`/api/records/${id}/versions`);
+  versions.value = data.versions as RecordVersionRow[];
+}
+
 async function run(action: () => Promise<void>): Promise<void> {
   loading.value = true;
   error.value = "";
@@ -91,8 +113,28 @@ onMounted(() => {
 });
 
 function openSheet(card: RecordCard): void {
+  sheetRecord.value = null;
   // 克隆以触发 RecordSheet 的 card watch（同一卡片重复打开时重置草稿）
   activeCard.value = { ...card };
+  sheetShow.value = true;
+}
+
+function openDetail(record: RecordRow): void {
+  selectedRecord.value = record;
+  selectedVersionIndex.value = -1;
+  detailShow.value = true;
+  run(() => loadVersions(record.id));
+}
+
+function selectVersion(index: number): void {
+  selectedVersionIndex.value = index;
+}
+
+function editRecord(): void {
+  if (!selectedRecord.value) return;
+  sheetRecord.value = selectedRecord.value;
+  activeCard.value = null;
+  detailShow.value = false;
   sheetShow.value = true;
 }
 
@@ -100,16 +142,51 @@ async function submitRecord(payload: {
   type: RecordType;
   occurredAt: string;
   data: RecordData;
+  recordId?: string;
 }): Promise<void> {
   if (!session.value) return;
   await run(async () => {
-    await postJson("/api/records", {
-      babyId: currentBabyId.value,
-      caregiverId: session.value!.caregiverId,
-      ...payload,
-    });
+    let updated: Record<string, any>;
+    if (payload.recordId) {
+      updated = await sendJson(
+        `/api/records/${payload.recordId}`,
+        {
+          data: payload.data,
+          occurredAt: payload.occurredAt,
+          changedBy: session.value!.caregiverId,
+        },
+        "PATCH",
+      );
+    } else {
+      updated = await sendJson("/api/records", {
+        babyId: currentBabyId.value,
+        caregiverId: session.value!.caregiverId,
+        type: payload.type,
+        occurredAt: payload.occurredAt,
+        data: payload.data,
+      });
+    }
     sheetShow.value = false;
+    sheetRecord.value = null;
     await loadRecords();
+    if (payload.recordId && selectedRecord.value?.id === payload.recordId) {
+      selectedRecord.value = updated.record as RecordRow;
+      detailShow.value = true;
+      await loadVersions(payload.recordId);
+    }
+  });
+}
+
+async function confirmVoid(): Promise<void> {
+  if (!selectedRecord.value) return;
+  await run(async () => {
+    const data = await sendJson(`/api/records/${selectedRecord.value!.id}/void`, {
+      changedBy: session.value?.caregiverId,
+    });
+    voidShow.value = false;
+    selectedRecord.value = data.record as RecordRow;
+    await loadRecords();
+    await loadVersions(data.record.id);
   });
 }
 
@@ -143,6 +220,12 @@ function summarize(record: RecordRow): string {
   return `体温 ${data.celsius}°C`;
 }
 
+function typeLabel(type: RecordType): string {
+  if (type === "feed") return "喂养";
+  if (type === "diaper") return "尿布";
+  return "体温";
+}
+
 function iconOf(record: RecordRow): string {
   if (record.type === "feed") return "🍼";
   if (record.type === "diaper") return record.data.stool_amount ? "🟤" : "💦";
@@ -152,6 +235,12 @@ function iconOf(record: RecordRow): string {
 function fmtTime(iso: string): string {
   const date = new Date(iso);
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function fmtDateTime(iso: string): string {
+  const date = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 </script>
 
@@ -195,11 +284,12 @@ function fmtTime(iso: string): string {
       <div v-else-if="records.length === 0" class="mt-4 text-center text-sm text-gray-400">
         还没有记录，点上面的卡片开始吧
       </div>
-      <div
+      <button
         v-for="record in records"
         :key="record.id"
-        class="mt-2 flex items-start gap-3 rounded-xl border border-gray-200 bg-white p-3"
+        class="mt-2 flex w-full items-start gap-3 rounded-xl border border-gray-200 bg-white p-3 text-left active:bg-gray-50"
         :class="{ 'opacity-50': record.status === 'voided' }"
+        @click="openDetail(record)"
       >
         <div class="w-8 text-center text-xl" aria-hidden="true">{{ iconOf(record) }}</div>
         <div class="min-w-0 flex-1">
@@ -222,7 +312,7 @@ function fmtTime(iso: string): string {
             {{ fmtTime(record.occurredAt) }} · {{ record.caregiverNickname ?? "未知" }}
           </div>
         </div>
-      </div>
+      </button>
     </main>
 
     <main v-else class="px-4 py-16 text-center">
@@ -232,9 +322,96 @@ function fmtTime(iso: string): string {
       </router-link>
     </main>
 
+    <var-popup v-model:show="detailShow" position="bottom" :close-on-click-overlay="true">
+      <div
+        v-if="selectedRecord"
+        class="max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white p-5 pb-8"
+      >
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-semibold text-gray-800">
+            {{ iconOf(selectedRecord) }} {{ typeLabel(selectedRecord.type) }}记录
+          </h3>
+          <span
+            v-if="selectedRecord.status === 'voided'"
+            class="rounded bg-red-50 px-2 py-0.5 text-xs text-red-500"
+          >
+            已作废
+          </span>
+        </div>
+
+        <div class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-800">
+          {{ summarize(selectedRecord) }}
+        </div>
+        <div class="mt-3 space-y-1 text-xs text-gray-500">
+          <p>时间：{{ fmtDateTime(selectedRecord.occurredAt) }}</p>
+          <p>记录人：{{ selectedRecord.caregiverNickname ?? "未知" }}</p>
+          <p v-if="selectedRecord.data.note">备注：{{ selectedRecord.data.note }}</p>
+          <p>版本：v{{ selectedRecord.version }}</p>
+        </div>
+
+        <div class="mt-4 text-xs text-gray-500">历史版本（{{ versions.length }}）</div>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <var-chip
+            type="primary"
+            :plain="selectedVersionIndex !== -1"
+            size="small"
+            @click="selectVersion(-1)"
+          >
+            当前 v{{ selectedRecord.version }}
+          </var-chip>
+          <var-chip
+            v-for="(version, index) in versions"
+            :key="version.changedAt"
+            size="small"
+            :type="selectedVersionIndex === index ? 'primary' : 'default'"
+            :plain="selectedVersionIndex !== index"
+            @click="selectVersion(index)"
+          >
+            v{{ index + 1 }}
+          </var-chip>
+        </div>
+
+        <div
+          v-if="selectedVersionIndex === -1"
+          class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-800"
+        >
+          {{ summarize(selectedRecord) }}
+        </div>
+        <div v-else class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-800">
+          <p>{{ summarize(versions[selectedVersionIndex].snapshot) }}</p>
+          <p class="mt-1 text-xs text-gray-500">
+            修改人：{{ versions[selectedVersionIndex].changedBy }} ·
+            {{ fmtDateTime(versions[selectedVersionIndex].changedAt) }}
+          </p>
+        </div>
+
+        <div class="mt-3 flex gap-2">
+          <var-button type="primary" block @click="editRecord">编辑</var-button>
+          <var-button
+            v-if="selectedRecord.status === 'active'"
+            type="danger"
+            block
+            @click="voidShow = true"
+          >
+            作废
+          </var-button>
+        </div>
+      </div>
+    </var-popup>
+
+    <var-dialog
+      v-model:show="voidShow"
+      title="作废记录"
+      message="作废后该记录仍可见但不可再修改，确定作废？"
+      :confirm-button-text="'作废'"
+      :cancel-button-text="'取消'"
+      @confirm="confirmVoid"
+    />
+
     <RecordSheet
       v-model:show="sheetShow"
       :card="activeCard"
+      :record="sheetRecord"
       :milk-default-ml="settings.milkDefaultMl"
       :water-default-ml="settings.waterDefaultMl"
       :quick-notes="settings.quickNotes"

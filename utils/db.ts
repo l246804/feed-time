@@ -63,8 +63,10 @@ async function initSchema() {
 
 /** 轻量迁移：早期开发库可能缺列，幂等地补齐。 */
 async function migrateSchema(db: ReturnType<typeof useDatabase>): Promise<void> {
-  const { rows = [] } = await db.sql`PRAGMA table_info(caregiver)`;
-  const columns = rows.map((row) => String((row as { name: string }).name));
+  const rows = (await db.prepare("PRAGMA table_info(caregiver)").all()) as unknown as {
+    name: string;
+  }[];
+  const columns = rows.map((row) => String(row.name));
   if (!columns.includes("device_key")) {
     await db.exec("ALTER TABLE caregiver ADD COLUMN device_key TEXT");
   }
