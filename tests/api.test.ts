@@ -1,19 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { ensureBuild } from "./helpers/build";
+import { postJson } from "./helpers/http";
 import { makeTempDir, spawnProdServer, stopServer, type TestServer } from "./helpers/server";
 
 let testServer: TestServer;
 let dataDir: string;
-
-async function post(base: string, path: string, body: unknown) {
-  const res = await fetch(`${base}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json();
-  return { status: res.status, data: data as Record<string, any> };
-}
 
 beforeAll(async () => {
   ensureBuild();
@@ -27,7 +18,7 @@ afterAll(async () => {
 
 describe("家庭与宝宝 API", () => {
   it("创建家庭返回邀请码与创建者照护者", async () => {
-    const { status, data } = await post(testServer.base, "/api/households", {
+    const { status, data } = await postJson(testServer.base, "/api/households", {
       name: "团团家",
       nickname: "妈妈",
     });
@@ -40,11 +31,11 @@ describe("家庭与宝宝 API", () => {
   });
 
   it("用邀请码加入同一家庭（大小写不敏感）", async () => {
-    const created = await post(testServer.base, "/api/households", {
+    const created = await postJson(testServer.base, "/api/households", {
       name: "家A",
       nickname: "妈妈",
     });
-    const joined = await post(testServer.base, "/api/households/join", {
+    const joined = await postJson(testServer.base, "/api/households/join", {
       code: String(created.data.household.inviteCode).toLowerCase(),
       nickname: "爸爸",
     });
@@ -54,7 +45,7 @@ describe("家庭与宝宝 API", () => {
   });
 
   it("无效邀请码返回 404", async () => {
-    const { status } = await post(testServer.base, "/api/households/join", {
+    const { status } = await postJson(testServer.base, "/api/households/join", {
       code: "XXXXXX",
       nickname: "爷爷",
     });
@@ -62,16 +53,16 @@ describe("家庭与宝宝 API", () => {
   });
 
   it("宝宝按家庭隔离", async () => {
-    const a = await post(testServer.base, "/api/households", {
+    const a = await postJson(testServer.base, "/api/households", {
       name: "家A",
       nickname: "妈妈",
     });
-    const b = await post(testServer.base, "/api/households", {
+    const b = await postJson(testServer.base, "/api/households", {
       name: "家B",
       nickname: "妈妈",
     });
 
-    const babyA = await post(testServer.base, "/api/babies", {
+    const babyA = await postJson(testServer.base, "/api/babies", {
       householdId: a.data.household.id,
       name: "团团",
     });
@@ -89,13 +80,13 @@ describe("家庭与宝宝 API", () => {
   });
 
   it("缺少必填字段返回 400，未知家庭返回 404", async () => {
-    const empty = await post(testServer.base, "/api/households", {
+    const empty = await postJson(testServer.base, "/api/households", {
       name: "",
       nickname: "妈妈",
     });
     expect(empty.status).toBe(400);
 
-    const unknown = await post(testServer.base, "/api/babies", {
+    const unknown = await postJson(testServer.base, "/api/babies", {
       householdId: "no-such-household",
       name: "团团",
     });

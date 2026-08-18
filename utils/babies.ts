@@ -26,6 +26,13 @@ export async function householdExists(householdId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+export async function babyExists(babyId: string): Promise<boolean> {
+  await ensureSchema();
+  const db = getDb();
+  const { rows = [] } = await db.sql`SELECT 1 AS hit FROM baby WHERE id = ${babyId} LIMIT 1`;
+  return rows.length > 0;
+}
+
 export async function createBaby(
   householdId: string,
   name: string,

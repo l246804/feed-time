@@ -24,6 +24,28 @@ CREATE TABLE IF NOT EXISTS baby (
   created_at TEXT NOT NULL,
   FOREIGN KEY (household_id) REFERENCES household(id)
 );
+CREATE TABLE IF NOT EXISTS record (
+  id TEXT PRIMARY KEY,
+  baby_id TEXT NOT NULL,
+  caregiver_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (baby_id) REFERENCES baby(id),
+  FOREIGN KEY (caregiver_id) REFERENCES caregiver(id)
+);
+CREATE TABLE IF NOT EXISTS record_version (
+  id TEXT PRIMARY KEY,
+  record_id TEXT NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  changed_by TEXT NOT NULL,
+  changed_at TEXT NOT NULL,
+  FOREIGN KEY (record_id) REFERENCES record(id)
+);
 `;
 
 async function initSchema() {

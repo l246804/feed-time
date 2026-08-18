@@ -7,3 +7,15 @@ export function requireText(value: unknown, label: string): string {
   }
   return value.trim();
 }
+
+/** 校验可解析的 ISO 时间字符串，统一为 UTC ISO 格式。 */
+export function requireIsoTime(value: unknown): string {
+  if (typeof value !== "string") {
+    throw createError({ statusCode: 400, statusMessage: "时间格式无效" });
+  }
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) {
+    throw createError({ statusCode: 400, statusMessage: "时间格式无效" });
+  }
+  return new Date(time).toISOString();
+}
