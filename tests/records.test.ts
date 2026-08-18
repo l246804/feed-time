@@ -57,16 +57,17 @@ describe("记录 API", () => {
     expect(data.record.occurredAt).toBe(backfill);
   });
 
-  it("混合喂养：同一条记录同时含亲喂/奶粉/水/辅食", async () => {
+  it("混合喂养：同一条记录同时含亲喂/瓶喂母乳/奶粉/水/辅食", async () => {
     const { status, data } = await postJson(testServer.base, "/api/records", {
       babyId,
       caregiverId,
       type: "feed",
-      data: { breast_min: 10, milk_ml: 90, water_ml: 20, solid_count: 1 },
+      data: { breast_min: 10, bottle_ml: 80, milk_ml: 90, water_ml: 20, solid_count: 1 },
     });
     expect(status).toBe(200);
     expect(data.record.data).toMatchObject({
       breast_min: 10,
+      bottle_ml: 80,
       milk_ml: 90,
       water_ml: 20,
       solid_count: 1,

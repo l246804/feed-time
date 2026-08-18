@@ -31,13 +31,14 @@ const emit = defineEmits<{
 function cardFromRecord(record: RecordRow): RecordCard {
   const data = record.data;
   if (record.type === "feed") {
-    const key = data.breast_min
-      ? "breast"
-      : data.milk_ml
-        ? "milk"
-        : data.water_ml
-          ? "water"
-          : "solid";
+    const key =
+      data.breast_min || data.bottle_ml
+        ? "breast"
+        : data.milk_ml
+          ? "milk"
+          : data.water_ml
+            ? "water"
+            : "solid";
     return { key, label: `编辑${cardLabel(key)}`, icon: cardIcon(key), type: "feed" };
   }
   if (record.type === "diaper") {
@@ -73,7 +74,10 @@ watch(
       return;
     }
     if (!card) return;
-    if (card.key === "breast") draft.breast_min = 15;
+    if (card.key === "breast") {
+      draft.breast_min = 15;
+      draft.bottle_ml = 0;
+    }
     if (card.key === "milk") draft.milk_ml = props.milkDefaultMl;
     if (card.key === "water") draft.water_ml = props.waterDefaultMl;
     if (card.key === "solid") draft.solid_count = 1;
@@ -95,10 +99,13 @@ function confirm(): void {
   const type = props.record?.type ?? displayCard.value?.type;
   if (!type) return;
   const occurredAt = new Date(timeText.value).toISOString();
+  const data = Object.fromEntries(
+    Object.entries({ ...draft }).filter(([, value]) => value !== 0 && value !== ""),
+  ) as RecordData;
   emit("submit", {
     type,
     occurredAt,
-    data: { ...draft },
+    data,
     recordId: props.record?.id,
   });
 }
@@ -129,6 +136,8 @@ function confirm(): void {
       <template v-if="displayCard.key === 'breast'">
         <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">时长（分钟）</div>
         <var-counter v-model="draft.breast_min" :min="0" :step="5" class="mt-2" />
+        <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">瓶喂母乳（ml，可选）</div>
+        <var-counter v-model="draft.bottle_ml" :min="0" :step="10" class="mt-2" />
       </template>
 
       <template v-else-if="displayCard.key === 'milk'">
