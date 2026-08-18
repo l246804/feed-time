@@ -29,3 +29,28 @@ export interface RecordVersionRow {
   changedBy: string;
   changedAt: string;
 }
+
+export interface StatsBucket {
+  bucket: string;
+  milkMl: number;
+  waterMl: number;
+  bottleMl: number;
+  breastMin: number;
+  solidCount: number;
+  feedCount: number;
+  diaperCount: number;
+  stoolCount: number;
+  temperatureCount: number;
+  avgIntervalMinutes: number | null;
+  maxIntervalMinutes: number | null;
+}
+
+export interface TemperatureSample {
+  occurredAt: string;
+  celsius: number;
+}
+
+export interface StatsResult {
+  stats: StatsBucket[];
+  recentTemperatures: TemperatureSample[];
+}

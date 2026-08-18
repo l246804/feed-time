@@ -260,6 +260,7 @@ function fmtDateTime(iso: string): string {
         >
           <option v-for="baby in babies" :key="baby.id" :value="baby.id">{{ baby.name }}</option>
         </select>
+        <router-link to="/stats" class="text-sm text-blue-600">统计</router-link>
         <router-link to="/settings" class="text-sm text-blue-600">设置</router-link>
       </div>
     </header>
