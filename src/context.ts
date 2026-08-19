@@ -1,5 +1,5 @@
 import { reactive } from "vue";
-import { fetchBabies, getJson } from "./api";
+import { fetchBabies, getJson, type BabyOption } from "./api";
 import {
   clearCurrentBabyId,
   clearSession,
@@ -24,8 +24,8 @@ const EMPTY_SETTINGS: HouseholdSettings = { milkDefaultMl: 0, waterDefaultMl: 0,
  * 三页共享同一份状态，加载/回退/持久化只在这里实现一次。
  */
 export const context = reactive({
-  session: loadSession() as Session | null,
-  babies: [] as { id: string; name: string }[],
+  session: loadSession(),
+  babies: [] as BabyOption[],
   currentBabyId: loadCurrentBabyId(),
   /** 家庭数据是否已从服务端加载完成（加载完成前默认值不应可交互）。 */
   loaded: false,
@@ -38,10 +38,7 @@ export const context = reactive({
 });
 
 /** 返回应选中的宝宝：已存 id 仍存在则沿用，否则回退到第一个；无宝宝返回 null。 */
-export function syncCurrentBabyId(
-  babies: { id: string; name: string }[],
-  stored: string | null,
-): string | null {
+export function syncCurrentBabyId(babies: BabyOption[], stored: string | null): string | null {
   if (babies.some((baby) => baby.id === stored)) return stored;
   return babies[0]?.id ?? null;
 }
