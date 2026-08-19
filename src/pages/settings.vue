@@ -46,6 +46,8 @@ const quickNotes = ref<string[]>([]);
 const noteInput = ref("");
 const dictionary = ref<Record<string, DictionaryItem[]>>({ amount: [], shape: [], color: [] });
 const dictionaryInputs = ref<Record<string, string>>({ amount: "", shape: "", color: "" });
+const deleteBabyTarget = ref<Baby | null>(null);
+const deleteBabyShow = ref(false);
 
 async function loadBabies(): Promise<void> {
   if (!session.value) return;
@@ -224,6 +226,31 @@ function switchBaby(id: string): void {
   saveCurrentBabyId(id);
 }
 
+function askDeleteBaby(baby: Baby): void {
+  deleteBabyTarget.value = baby;
+  deleteBabyShow.value = true;
+}
+
+async function confirmDeleteBaby(): Promise<void> {
+  const target = deleteBabyTarget.value;
+  if (!target) return;
+  await run(async () => {
+    await sendJson<{ ok: boolean }>(`/api/babies/${target.id}`, undefined, "DELETE");
+    babies.value = babies.value.filter((baby) => baby.id !== target.id);
+    if (currentBabyId.value === target.id) {
+      const next = babies.value[0]?.id ?? null;
+      currentBabyId.value = next;
+      if (next) {
+        saveCurrentBabyId(next);
+      } else {
+        clearCurrentBabyId();
+      }
+    }
+    deleteBabyShow.value = false;
+    deleteBabyTarget.value = null;
+  });
+}
+
 function logout(): void {
   clearSession();
   clearCurrentBabyId();
@@ -308,13 +335,18 @@ onMounted(() => {
         <h2 class="font-semibold text-gray-800 dark:text-gray-100">宝宝</h2>
         <div v-for="baby in babies" :key="baby.id" class="mt-2 flex items-center justify-between">
           <span class="text-gray-700 dark:text-gray-200">{{ baby.name }}</span>
-          <var-button
-            size="small"
-            :type="currentBabyId === baby.id ? 'primary' : 'default'"
-            @click="switchBaby(baby.id)"
-          >
-            切换
-          </var-button>
+          <div class="flex gap-2">
+            <var-button
+              size="small"
+              :type="currentBabyId === baby.id ? 'primary' : 'default'"
+              @click="switchBaby(baby.id)"
+            >
+              切换
+            </var-button>
+            <var-button size="small" type="danger" text @click="askDeleteBaby(baby)">
+              删除
+            </var-button>
+          </div>
         </div>
         <div class="mt-3 flex gap-2">
           <var-input v-model="babyName" placeholder="宝宝昵称" />
@@ -382,5 +414,14 @@ onMounted(() => {
         </div>
       </section>
     </template>
+
+    <var-dialog
+      v-model:show="deleteBabyShow"
+      title="删除宝宝"
+      :message="`确定删除「${deleteBabyTarget?.name ?? ''}」？已有记录的宝宝无法删除。`"
+      :confirm-button-text="'删除'"
+      :cancel-button-text="'取消'"
+      @confirm="confirmDeleteBaby"
+    />
   </div>
 </template>

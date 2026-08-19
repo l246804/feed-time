@@ -279,6 +279,17 @@ function fmtDateTime(iso: string): string {
     </p>
 
     <main v-if="session && currentBaby" class="mx-auto w-full max-w-3xl px-4 pb-8">
+      <div
+        class="mt-4 flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <span class="text-xs text-gray-500 dark:text-gray-400">当前宝宝</span>
+        <span
+          class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-600 dark:bg-blue-950/50 dark:text-blue-400"
+        >
+          {{ currentBaby.name }}
+        </span>
+      </div>
+
       <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <button
           v-for="card in RECORD_CARDS"
@@ -328,13 +339,24 @@ function fmtDateTime(iso: string): string {
     </main>
 
     <main v-else class="px-4 py-16 text-center">
-      <p class="text-sm text-gray-500 dark:text-gray-300">还没有加入家庭</p>
-      <router-link
-        to="/settings"
-        class="mt-3 inline-block text-sm text-blue-600 dark:text-blue-400"
-      >
-        去设置页创建或加入家庭
-      </router-link>
+      <template v-if="session">
+        <p class="text-sm text-gray-500 dark:text-gray-300">还没有宝宝</p>
+        <router-link
+          to="/settings"
+          class="mt-3 inline-block text-sm text-blue-600 dark:text-blue-400"
+        >
+          去设置页添加宝宝
+        </router-link>
+      </template>
+      <template v-else>
+        <p class="text-sm text-gray-500 dark:text-gray-300">还没有加入家庭</p>
+        <router-link
+          to="/settings"
+          class="mt-3 inline-block text-sm text-blue-600 dark:text-blue-400"
+        >
+          去设置页创建或加入家庭
+        </router-link>
+      </template>
     </main>
 
     <var-popup v-model:show="detailShow" position="bottom" :close-on-click-overlay="true">
