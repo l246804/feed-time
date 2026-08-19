@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
-import { cardIcon, cardLabel, type RecordCard } from "../cards";
+import { pickDefaultOption } from "../dictionary";
+import { cardFromRecord } from "../record-presentation";
+import type { RecordCard } from "../cards";
 import type { RecordData, RecordRow, RecordType } from "../types/record";
 
 const props = defineProps<{
@@ -28,27 +30,6 @@ const emit = defineEmits<{
     },
   ): void;
 }>();
-
-function cardFromRecord(record: RecordRow): RecordCard {
-  const data = record.data;
-  if (record.type === "feed") {
-    const key =
-      data.breast_min || data.bottle_ml
-        ? "breast"
-        : data.milk_ml
-          ? "milk"
-          : data.water_ml
-            ? "water"
-            : "solid";
-    return { key, label: `编辑${cardLabel(key)}`, icon: cardIcon(key), type: "feed" };
-  }
-  if (record.type === "diaper") {
-    const key =
-      data.stool_amount && data.urine_amount ? "mixed" : data.stool_amount ? "poo" : "pee";
-    return { key, label: `编辑${cardLabel(key)}`, icon: cardIcon(key), type: "diaper" };
-  }
-  return { key: "temp", label: "编辑体温", icon: cardIcon("temp"), type: "temperature" };
-}
 
 const displayCard = computed<RecordCard | null>(() =>
   props.record ? cardFromRecord(props.record) : props.card,
@@ -103,12 +84,16 @@ watch(
     if (card.key === "milk") draft.milk_ml = props.milkDefaultMl;
     if (card.key === "water") draft.water_ml = props.waterDefaultMl;
     if (card.key === "solid") draft.solid_count = 1;
-    if (card.key === "pee") draft.urine_amount = "中";
+    if (card.key === "pee") {
+      draft.urine_amount = pickDefaultOption(props.amounts, "中", "中");
+    }
     if (card.key === "poo" || card.key === "mixed") {
-      draft.stool_amount = "中";
-      draft.stool_shape = "糊";
-      draft.stool_color = "黄";
-      if (card.key === "mixed") draft.urine_amount = "中";
+      draft.stool_amount = pickDefaultOption(props.amounts, "中", "中");
+      draft.stool_shape = pickDefaultOption(props.shapes, "糊", "糊");
+      draft.stool_color = pickDefaultOption(props.colors, "黄", "黄");
+      if (card.key === "mixed") {
+        draft.urine_amount = pickDefaultOption(props.amounts, "中", "中");
+      }
     }
     if (card.key === "temp") draft.celsius = 36.8;
     draft.note = "";

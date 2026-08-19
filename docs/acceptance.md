@@ -3,8 +3,9 @@
 对照 [issue #1 规格](../docs/../README.md) 的用户故事逐条核对。证据分两类：
 
 - **API 测试**：由 Vitest 通过 REST API 验证（`tests/*.test.ts`），可 `vp test` 复跑。
-- **UI 人工验收**：交互已在代码中实现，需在真机/浏览器走查（本仓库唯一测试缝是
-  REST API，前端不另设测试缝，见规格 Testing Decisions）。
+- **前端纯逻辑单测**：家庭上下文、记录展示、字典默认值等纯函数在 `src/*.test.ts`
+  直接单测（见 `src/context.test.ts`、`src/record-presentation.test.ts`、`src/dictionary.test.ts`）。
+- **UI 人工验收**：交互已在代码中实现，需在真机/浏览器走查。
 
 ## 家庭与宝宝
 
@@ -73,7 +74,7 @@
 
 ## 关键实现决策核对
 
-- **唯一测试缝 REST API**：全部测试仅经 HTTP 访问 `/api/*` 或生产页面资产。✅
+- **测试缝**：REST API（`tests/*.test.ts`）+ 生产冒烟 + 前端纯逻辑单测（`src/*.test.ts`）。✅
 - **Nitro 集成**：`vp build` 产出 `.output/`，`node .output/server/index.mjs` 启动。✅
 - **数据模型**：`household / caregiver / baby / record / record_version /
 dictionary / household_setting` 与规格一致，含 `device_key`、`status`、`data_json`。✅

@@ -22,11 +22,6 @@ export interface TemperatureSample {
   celsius: number;
 }
 
-export interface StatsResult {
-  stats: StatsBucket[];
-  recentTemperatures: TemperatureSample[];
-}
-
 function localDateKey(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -74,7 +69,7 @@ export interface StatsInput {
  * 按自然日（0 点切日，本地时区）或自然周（周一起）聚合活跃记录；
  * 作废记录不计入统计；喂食间隔归入后一次喂养所在桶。
  */
-export async function getStats(input: StatsInput): Promise<StatsResult> {
+export async function getStats(input: StatsInput): Promise<StatsBucket[]> {
   const records = await listRecords({
     babyId: input.babyId,
     from: input.from,
@@ -86,7 +81,6 @@ export async function getStats(input: StatsInput): Promise<StatsResult> {
 
   const buckets = new Map<string, StatsBucket>();
   const intervalsByBucket = new Map<string, number[]>();
-  const temperatures: TemperatureSample[] = [];
 
   const bucketKeyOf = (date: Date): string =>
     input.granularity === "week" ? localDateKey(mondayOfWeek(date)) : localDateKey(date);
@@ -115,7 +109,6 @@ export async function getStats(input: StatsInput): Promise<StatsResult> {
       if (record.data.stool_amount) bucket.stoolCount += 1;
     } else if (typeof record.data.celsius === "number") {
       bucket.temperatureCount += 1;
-      temperatures.push({ occurredAt: record.occurredAt, celsius: record.data.celsius });
     }
   }
 
@@ -141,9 +134,31 @@ export async function getStats(input: StatsInput): Promise<StatsResult> {
     bucket.maxIntervalMinutes = Math.max(...list);
   }
 
-  const stats = [...buckets.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
-  const recentTemperatures = temperatures
+  return [...buckets.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
+}
+
+/** 最近 10 条活跃体温样本（倒序），供体温列表独立消费。 */
+export async function getRecentTemperatureSamples(input: {
+  babyId: string;
+  from?: string;
+  to?: string;
+}): Promise<TemperatureSample[]> {
+  const records = await listRecords({
+    babyId: input.babyId,
+    from: input.from,
+    to: input.to,
+  });
+  return records
+    .filter(
+      (record) =>
+        record.status === "active" &&
+        record.type === "temperature" &&
+        typeof record.data.celsius === "number",
+    )
+    .map((record) => ({
+      occurredAt: record.occurredAt,
+      celsius: record.data.celsius as number,
+    }))
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
     .slice(0, 10);
-  return { stats, recentTemperatures };
 }

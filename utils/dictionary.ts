@@ -63,19 +63,22 @@ async function migrateLegacyShapeBuiltins(householdId: string): Promise<void> {
   }
 }
 
-/** 家庭首次读取字典时植入内置推荐值（幂等）。 */
+/**
+ * 家庭首次读取字典时植入内置推荐值（幂等）。
+ * 播种状态由字典自有的 dictionary_seed 表记录，与家庭设置互不打扰。
+ */
 export async function seedBuiltinDictionary(householdId: string): Promise<void> {
   await ensureSchema();
   const db = getDb();
   await db.sql`
-    INSERT INTO household_setting (household_id, milk_default_ml, water_default_ml, quick_notes, dictionary_seeded)
-    VALUES (${householdId}, 10, 10, '[]', 0)
+    INSERT INTO dictionary_seed (household_id, seeded)
+    VALUES (${householdId}, 0)
     ON CONFLICT (household_id) DO NOTHING
   `;
   const { rows = [] } = await db.sql`
-    SELECT dictionary_seeded FROM household_setting WHERE household_id = ${householdId} LIMIT 1
+    SELECT seeded FROM dictionary_seed WHERE household_id = ${householdId} LIMIT 1
   `;
-  if ((rows[0] as { dictionary_seeded: number }).dictionary_seeded === 1) {
+  if ((rows[0] as { seeded: number }).seeded === 1) {
     await migrateLegacyShapeBuiltins(householdId);
     return;
   }
@@ -89,12 +92,12 @@ export async function seedBuiltinDictionary(householdId: string): Promise<void> 
     }
   }
   await db.sql`
-    UPDATE household_setting SET dictionary_seeded = 1 WHERE household_id = ${householdId}
+    UPDATE dictionary_seed SET seeded = 1 WHERE household_id = ${householdId}
   `;
 }
 
+/** 列出家庭护理字典（纯读，播种由路由先调用 seedBuiltinDictionary）。 */
 export async function listDictionary(householdId: string): Promise<DictionaryItem[]> {
-  await seedBuiltinDictionary(householdId);
   const db = getDb();
   const { rows = [] } = await db.sql`
     SELECT id, kind, label, sort, is_builtin FROM dictionary

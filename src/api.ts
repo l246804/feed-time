@@ -35,9 +35,3 @@ export async function fetchBabies(householdId: string): Promise<BabyOption[]> {
   const data = await getJson<{ babies: BabyOption[] }>(`/api/babies?householdId=${householdId}`);
   return data.babies;
 }
-
-/** 返回应选中的宝宝：已存 id 仍存在则沿用，否则回退到第一个；无宝宝返回 null。 */
-export function syncCurrentBabyId(babies: BabyOption[], stored: string | null): string | null {
-  if (babies.some((baby) => baby.id === stored)) return stored;
-  return babies[0]?.id ?? null;
-}

@@ -24,6 +24,12 @@ export interface HouseholdSettings {
   quickNotes: string[];
 }
 
+export interface DictionaryItem {
+  id: string;
+  kind: string;
+  label: string;
+}
+
 export interface RecordVersionRow {
   snapshot: RecordRow;
   changedBy: string;

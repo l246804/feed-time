@@ -1,7 +1,7 @@
 import { createError, getQuery } from "h3";
 import { defineHandler } from "nitro";
 import { babyExists } from "../../utils/babies";
-import { getStats } from "../../utils/stats";
+import { getRecentTemperatureSamples, getStats } from "../../utils/stats";
 import { requireIsoTime, requireText } from "../../utils/validation";
 
 export default defineHandler(async (event) => {
@@ -14,5 +14,9 @@ export default defineHandler(async (event) => {
   const from =
     typeof query.from === "string" && query.from ? requireIsoTime(query.from) : undefined;
   const to = typeof query.to === "string" && query.to ? requireIsoTime(query.to) : undefined;
-  return await getStats({ babyId, granularity, from, to });
+  const [stats, recentTemperatures] = await Promise.all([
+    getStats({ babyId, granularity, from, to }),
+    getRecentTemperatureSamples({ babyId, from, to }),
+  ]);
+  return { stats, recentTemperatures };
 });

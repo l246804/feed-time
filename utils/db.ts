@@ -51,7 +51,11 @@ CREATE TABLE IF NOT EXISTS household_setting (
   milk_default_ml INTEGER NOT NULL DEFAULT 10,
   water_default_ml INTEGER NOT NULL DEFAULT 10,
   quick_notes TEXT NOT NULL DEFAULT '[]',
-  dictionary_seeded INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (household_id) REFERENCES household(id)
+);
+CREATE TABLE IF NOT EXISTS dictionary_seed (
+  household_id TEXT PRIMARY KEY,
+  seeded INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (household_id) REFERENCES household(id)
 );
 CREATE TABLE IF NOT EXISTS dictionary (
@@ -82,16 +86,19 @@ async function migrateSchema(db: ReturnType<typeof useDatabase>): Promise<void> 
     await db.exec("ALTER TABLE caregiver ADD COLUMN device_key TEXT");
   }
 
+  // 迁移：早期版本的字典播种状态存在 household_setting.dictionary_seeded，
+  // 复制到 dictionary_seed（旧库才有此列，新库直接跳过）。
   const settingColumns = (await db
     .prepare("PRAGMA table_info(household_setting)")
     .all()) as unknown as {
     name: string;
   }[];
   const settingNames = settingColumns.map((row) => String(row.name));
-  if (!settingNames.includes("dictionary_seeded")) {
-    await db.exec(
-      "ALTER TABLE household_setting ADD COLUMN dictionary_seeded INTEGER NOT NULL DEFAULT 0",
-    );
+  if (settingNames.includes("dictionary_seeded")) {
+    await db.exec(`
+      INSERT OR IGNORE INTO dictionary_seed (household_id, seeded)
+      SELECT household_id, dictionary_seeded FROM household_setting
+    `);
   }
 }
 

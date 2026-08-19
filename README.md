@@ -7,7 +7,7 @@
 - 前端：Vue 3 + TypeScript + Varlet + UnoCSS，PWA 可安装外壳（无离线缓存）
 - 后端：Nitro v3（REST API，SQLite 存储）
 - 构建：Vite+（`vp` CLI）
-- 测试：Vitest（唯一测试缝为 REST API 与生产服务冒烟）
+- 测试：Vitest（REST API 集成测试 + 前端纯逻辑单测 + 生产服务冒烟）
 
 ## 开发
 

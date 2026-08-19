@@ -1,42 +1,31 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { fetchBabies, getJson, sendJson, syncCurrentBabyId } from "../api";
+import { onMounted, ref, toRefs } from "vue";
+import { getJson, sendJson } from "../api";
 import ThemeToggle from "../components/ThemeToggle.vue";
-import {
-  clearCurrentBabyId,
-  clearSession,
-  loadCurrentBabyId,
-  loadSession,
-  saveCurrentBabyId,
-  saveSession,
-  type Session,
-} from "../stores/session";
+import { applySession, context, loadContext, resetContext, switchBaby } from "../context";
+import { clearCurrentBabyId } from "../stores/session";
+import type { Session } from "../stores/session";
+import type { DictionaryItem } from "../types/record";
 
 interface Baby {
   id: string;
   name: string;
 }
 
-interface DictionaryItem {
-  id: string;
-  kind: string;
-  label: string;
-}
+type DictionaryKindKey = "amount" | "shape" | "color";
 
-const DICTIONARY_KINDS = [
+const DICTIONARY_KINDS: { key: DictionaryKindKey; label: string }[] = [
   { key: "amount", label: "量" },
   { key: "shape", label: "形状" },
   { key: "color", label: "颜色" },
 ];
 
-const session = ref<Session | null>(loadSession());
+const { session, babies, currentBabyId, settings, dictionary } = toRefs(context);
 const formName = ref("");
 const formNickname = ref("");
 const joinCode = ref("");
 const joinNickname = ref("");
 const babyName = ref("");
-const babies = ref<Baby[]>([]);
-const currentBabyId = ref(loadCurrentBabyId());
 const busy = ref(false);
 const error = ref("");
 
@@ -63,42 +52,10 @@ const noteRules = [requiredRule("备注内容")];
 const dictionaryLabelRules = [requiredRule("选项名称")];
 const nonNegativeRule = (value: number) => (value >= 0 ? true : "不能小于 0");
 
-const milkDefaultMl = ref(10);
-const waterDefaultMl = ref(10);
-const quickNotes = ref<string[]>([]);
 const noteInput = ref("");
-const dictionary = ref<Record<string, DictionaryItem[]>>({ amount: [], shape: [], color: [] });
 const dictionaryInputs = ref<Record<string, string>>({ amount: "", shape: "", color: "" });
 const deleteBabyTarget = ref<Baby | null>(null);
 const deleteBabyShow = ref(false);
-
-async function loadBabies(): Promise<void> {
-  if (!session.value) return;
-  babies.value = await fetchBabies(session.value.householdId);
-  const next = syncCurrentBabyId(babies.value, currentBabyId.value);
-  if (next !== currentBabyId.value) {
-    currentBabyId.value = next;
-    if (next) saveCurrentBabyId(next);
-  }
-}
-
-async function loadSettings(): Promise<void> {
-  if (!session.value) return;
-  const data = await getJson<{
-    settings: { milkDefaultMl: number; waterDefaultMl: number; quickNotes: string[] };
-  }>(`/api/settings?householdId=${session.value.householdId}`);
-  milkDefaultMl.value = data.settings.milkDefaultMl;
-  waterDefaultMl.value = data.settings.waterDefaultMl;
-  quickNotes.value = data.settings.quickNotes;
-}
-
-async function loadDictionary(): Promise<void> {
-  if (!session.value) return;
-  const data = await getJson<{
-    dictionary: { amount: DictionaryItem[]; shape: DictionaryItem[]; color: DictionaryItem[] };
-  }>(`/api/dictionary?householdId=${session.value.householdId}`);
-  dictionary.value = data.dictionary;
-}
 
 async function run(action: () => Promise<void>): Promise<void> {
   busy.value = true;
@@ -121,19 +78,16 @@ async function createHousehold(): Promise<void> {
       name: formName.value,
       nickname: formNickname.value,
     });
-    session.value = {
+    applySession({
       householdId: data.household.id,
       householdName: data.household.name,
       inviteCode: data.household.inviteCode,
       caregiverId: data.caregiver.id,
       nickname: data.caregiver.nickname,
-    };
-    saveSession(session.value);
-    currentBabyId.value = null;
-    clearCurrentBabyId();
+    });
     formName.value = "";
     formNickname.value = "";
-    await Promise.all([loadBabies(), loadSettings(), loadDictionary()]);
+    await loadContext();
   });
 }
 
@@ -151,19 +105,16 @@ async function joinHousehold(): Promise<void> {
       code: joinCode.value,
       nickname: joinNickname.value,
     });
-    session.value = {
+    applySession({
       householdId: data.household.id,
       householdName: data.household.name,
       inviteCode: "",
       caregiverId: data.caregiver.id,
       nickname: data.caregiver.nickname,
-    };
-    saveSession(session.value);
-    currentBabyId.value = null;
-    clearCurrentBabyId();
+    });
     joinCode.value = "";
     joinNickname.value = "";
-    await Promise.all([loadBabies(), loadSettings(), loadDictionary()]);
+    await loadContext();
   });
 }
 
@@ -182,8 +133,7 @@ async function addBaby(): Promise<void> {
     const wasEmpty = babies.value.length === 0 || !currentBabyId.value;
     babies.value.push(data.baby);
     if (wasEmpty) {
-      currentBabyId.value = data.baby.id;
-      saveCurrentBabyId(data.baby.id);
+      switchBaby(data.baby.id);
     }
     babyName.value = "";
   });
@@ -203,13 +153,13 @@ async function saveDefaults(): Promise<void> {
       "/api/settings",
       {
         householdId: session.value!.householdId,
-        milkDefaultMl: milkDefaultMl.value,
-        waterDefaultMl: waterDefaultMl.value,
+        milkDefaultMl: settings.value.milkDefaultMl,
+        waterDefaultMl: settings.value.waterDefaultMl,
       },
       "PUT",
     );
-    milkDefaultMl.value = data.settings.milkDefaultMl;
-    waterDefaultMl.value = data.settings.waterDefaultMl;
+    settings.value.milkDefaultMl = data.settings.milkDefaultMl;
+    settings.value.waterDefaultMl = data.settings.waterDefaultMl;
   });
 }
 
@@ -223,13 +173,13 @@ async function addQuickNote(): Promise<void> {
   const note = noteInput.value.trim();
   if (!note) return;
   await run(async () => {
-    const next = [...quickNotes.value, note];
+    const next = [...settings.value.quickNotes, note];
     const data = await sendJson<{ settings: { quickNotes: string[] } }>(
       "/api/settings",
       { householdId: session.value!.householdId, quickNotes: next },
       "PUT",
     );
-    quickNotes.value = data.settings.quickNotes;
+    settings.value.quickNotes = data.settings.quickNotes;
     noteInput.value = "";
   });
 }
@@ -242,17 +192,17 @@ async function submitAddQuickNote(): Promise<void> {
 async function removeQuickNote(note: string): Promise<void> {
   if (!session.value) return;
   await run(async () => {
-    const next = quickNotes.value.filter((item) => item !== note);
+    const next = settings.value.quickNotes.filter((item) => item !== note);
     const data = await sendJson<{ settings: { quickNotes: string[] } }>(
       "/api/settings",
       { householdId: session.value!.householdId, quickNotes: next },
       "PUT",
     );
-    quickNotes.value = data.settings.quickNotes;
+    settings.value.quickNotes = data.settings.quickNotes;
   });
 }
 
-async function addDictionaryItem(kind: string): Promise<void> {
+async function addDictionaryItem(kind: DictionaryKindKey): Promise<void> {
   if (!session.value) return;
   const label = dictionaryInputs.value[kind]?.trim();
   if (!label) return;
@@ -267,27 +217,22 @@ async function addDictionaryItem(kind: string): Promise<void> {
   });
 }
 
-function setDictionaryForm(kind: string): (el: unknown) => void {
+function setDictionaryForm(kind: DictionaryKindKey): (el: unknown) => void {
   return (el: unknown) => {
     dictionaryForms.value[kind] = el as Validatable | null;
   };
 }
 
-async function submitAddDictionaryItem(kind: string): Promise<void> {
+async function submitAddDictionaryItem(kind: DictionaryKindKey): Promise<void> {
   if (!(await dictionaryForms.value[kind]?.validate())) return;
   await addDictionaryItem(kind);
 }
 
-async function removeDictionaryItem(kind: string, id: string): Promise<void> {
+async function removeDictionaryItem(kind: DictionaryKindKey, id: string): Promise<void> {
   await run(async () => {
     await sendJson<{ ok: boolean }>(`/api/dictionary/${id}`, undefined, "DELETE");
     dictionary.value[kind] = dictionary.value[kind].filter((item) => item.id !== id);
   });
-}
-
-function switchBaby(id: string): void {
-  currentBabyId.value = id;
-  saveCurrentBabyId(id);
 }
 
 function askDeleteBaby(baby: Baby): void {
@@ -303,10 +248,10 @@ async function confirmDeleteBaby(): Promise<void> {
     babies.value = babies.value.filter((baby) => baby.id !== target.id);
     if (currentBabyId.value === target.id) {
       const next = babies.value[0]?.id ?? null;
-      currentBabyId.value = next;
       if (next) {
-        saveCurrentBabyId(next);
+        switchBaby(next);
       } else {
+        currentBabyId.value = null;
         clearCurrentBabyId();
       }
     }
@@ -316,11 +261,7 @@ async function confirmDeleteBaby(): Promise<void> {
 }
 
 function logout(): void {
-  clearSession();
-  clearCurrentBabyId();
-  currentBabyId.value = null;
-  session.value = null;
-  babies.value = [];
+  resetContext();
 }
 
 function copyInviteCode(): void {
@@ -330,7 +271,7 @@ function copyInviteCode(): void {
 
 onMounted(() => {
   if (session.value) {
-    Promise.all([loadBabies(), loadSettings(), loadDictionary()]).catch(() => {});
+    void loadContext().catch(() => {});
   }
 });
 </script>
@@ -457,11 +398,21 @@ onMounted(() => {
         <var-form ref="defaultsForm">
           <div class="mt-3 flex items-center justify-between">
             <span class="text-sm">奶粉默认量（ml）</span>
-            <var-counter v-model="milkDefaultMl" :min="0" :step="5" :rules="[nonNegativeRule]" />
+            <var-counter
+              v-model="settings.milkDefaultMl"
+              :min="0"
+              :step="5"
+              :rules="[nonNegativeRule]"
+            />
           </div>
           <div class="mt-3 flex items-center justify-between">
             <span class="text-sm">喝水默认量（ml）</span>
-            <var-counter v-model="waterDefaultMl" :min="0" :step="5" :rules="[nonNegativeRule]" />
+            <var-counter
+              v-model="settings.waterDefaultMl"
+              :min="0"
+              :step="5"
+              :rules="[nonNegativeRule]"
+            />
           </div>
           <var-button type="primary" block :loading="busy" class="mt-4" @click="submitSaveDefaults">
             保存默认值
@@ -474,8 +425,13 @@ onMounted(() => {
         <p class="mt-1 text-xs text-[var(--color-text-disabled)]">
           记录界面的快捷区只在有备注时显示
         </p>
-        <div v-if="quickNotes.length" class="mt-3 flex flex-wrap gap-2">
-          <var-chip v-for="note in quickNotes" :key="note" closeable @close="removeQuickNote(note)">
+        <div v-if="settings.quickNotes.length" class="mt-3 flex flex-wrap gap-2">
+          <var-chip
+            v-for="note in settings.quickNotes"
+            :key="note"
+            closeable
+            @close="removeQuickNote(note)"
+          >
             {{ note }}
           </var-chip>
         </div>

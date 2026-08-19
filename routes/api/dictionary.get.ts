@@ -1,7 +1,7 @@
 import { createError, getQuery } from "h3";
 import { defineHandler } from "nitro";
 import { householdExists } from "../../utils/babies";
-import { listDictionary } from "../../utils/dictionary";
+import { listDictionary, seedBuiltinDictionary } from "../../utils/dictionary";
 import { requireText } from "../../utils/validation";
 
 export default defineHandler(async (event) => {
@@ -10,6 +10,7 @@ export default defineHandler(async (event) => {
   if (!(await householdExists(householdId))) {
     throw createError({ statusCode: 404, statusMessage: "家庭不存在" });
   }
+  await seedBuiltinDictionary(householdId);
   const items = await listDictionary(householdId);
   return {
     dictionary: {

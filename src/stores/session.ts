@@ -27,7 +27,11 @@ export function clearSession(): void {
 }
 
 export function loadCurrentBabyId(): string | null {
-  return localStorage.getItem(BABY_KEY);
+  try {
+    return localStorage.getItem(BABY_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function saveCurrentBabyId(id: string): void {

@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
 import * as echarts from "echarts/core";
 import { BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
-import { fetchBabies, getJson, syncCurrentBabyId } from "../api";
+import { getJson } from "../api";
 import ThemeToggle from "../components/ThemeToggle.vue";
-import { loadCurrentBabyId, loadSession, saveCurrentBabyId, type Session } from "../stores/session";
+import { context, loadContext, switchBaby as switchContextBaby } from "../context";
 import { isDark } from "../theme";
 import type { StatsBucket, StatsResult } from "../types/record";
 
 echarts.use([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
-const session = ref<Session | null>(loadSession());
-const babies = ref<{ id: string; name: string }[]>([]);
-const currentBabyId = ref(loadCurrentBabyId());
+const { session, babies, currentBabyId } = toRefs(context);
 const granularity = ref<"day" | "week">("day");
 const stats = ref<StatsBucket[]>([]);
 const temperatures = ref<StatsResult["recentTemperatures"]>([]);
@@ -25,16 +23,6 @@ const chartEl = ref<HTMLDivElement | null>(null);
 let chart: echarts.ECharts | null = null;
 
 const latest = computed(() => stats.value[stats.value.length - 1] ?? null);
-
-async function loadBabies(): Promise<void> {
-  if (!session.value) return;
-  babies.value = await fetchBabies(session.value.householdId);
-  const next = syncCurrentBabyId(babies.value, currentBabyId.value);
-  if (next !== currentBabyId.value) {
-    currentBabyId.value = next;
-    if (next) saveCurrentBabyId(next);
-  }
-}
 
 async function loadStats(): Promise<void> {
   if (!currentBabyId.value) return;
@@ -98,8 +86,7 @@ async function run(action: () => Promise<void>): Promise<void> {
 }
 
 function switchBaby(id: string): void {
-  currentBabyId.value = id;
-  saveCurrentBabyId(id);
+  switchContextBaby(id);
   run(loadStats);
 }
 
@@ -111,7 +98,7 @@ function switchGranularity(value: "day" | "week"): void {
 onMounted(() => {
   if (session.value) {
     run(async () => {
-      await loadBabies();
+      await loadContext();
       await loadStats();
     });
   }

@@ -1,27 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { fetchBabies, getJson, sendJson, syncCurrentBabyId } from "../api";
+import { computed, onMounted, ref, toRefs } from "vue";
+import { getJson, sendJson } from "../api";
 import { RECORD_CARDS, type RecordCard } from "../cards";
 import RecordSheet from "../components/RecordSheet.vue";
 import ThemeToggle from "../components/ThemeToggle.vue";
-import { loadCurrentBabyId, loadSession, saveCurrentBabyId, type Session } from "../stores/session";
-import type {
-  HouseholdSettings,
-  RecordData,
-  RecordRow,
-  RecordType,
-  RecordVersionRow,
-} from "../types/record";
+import { context, loadContext, switchBaby } from "../context";
+import {
+  formatDateTime,
+  formatTime,
+  recordIcon,
+  recordTypeLabel,
+  summarizeRecord,
+} from "../record-presentation";
+import type { RecordData, RecordRow, RecordType, RecordVersionRow } from "../types/record";
 
-const session = ref<Session | null>(loadSession());
-const babies = ref<{ id: string; name: string }[]>([]);
-const currentBabyId = ref(loadCurrentBabyId());
-const settings = ref<HouseholdSettings>({ milkDefaultMl: 10, waterDefaultMl: 10, quickNotes: [] });
-const dictionary = ref<{ amount: string[]; shape: string[]; color: string[] }>({
-  amount: ["少", "中", "多", "超多"],
-  shape: ["成形", "软", "稀", "水样"],
-  color: ["黄", "绿", "棕", "深色", "其他"],
-});
+const { session, babies, currentBabyId, settings, dictionary } = toRefs(context);
 const records = ref<RecordRow[]>([]);
 const activeCard = ref<RecordCard | null>(null);
 const sheetRecord = ref<RecordRow | null>(null);
@@ -41,39 +34,11 @@ const currentBaby = computed(
   () => babies.value.find((baby) => baby.id === currentBabyId.value) ?? null,
 );
 
-async function loadBabies(): Promise<void> {
-  if (!session.value) return;
-  babies.value = await fetchBabies(session.value.householdId);
-  const next = syncCurrentBabyId(babies.value, currentBabyId.value);
-  if (next !== currentBabyId.value) {
-    currentBabyId.value = next;
-    if (next) saveCurrentBabyId(next);
-  }
-}
-
-async function loadSettings(): Promise<void> {
-  if (!session.value) return;
-  const data = await getJson<{ settings: HouseholdSettings }>(
-    `/api/settings?householdId=${session.value.householdId}`,
-  );
-  settings.value = data.settings;
-}
-
-async function loadDictionary(): Promise<void> {
-  if (!session.value) return;
-  const data = await getJson<{
-    dictionary: {
-      amount: { label: string }[];
-      shape: { label: string }[];
-      color: { label: string }[];
-    };
-  }>(`/api/dictionary?householdId=${session.value.householdId}`);
-  dictionary.value = {
-    amount: data.dictionary.amount.map((item) => item.label),
-    shape: data.dictionary.shape.map((item) => item.label),
-    color: data.dictionary.color.map((item) => item.label),
-  };
-}
+const dictionaryLabels = computed(() => ({
+  amount: dictionary.value.amount.map((item) => item.label),
+  shape: dictionary.value.shape.map((item) => item.label),
+  color: dictionary.value.color.map((item) => item.label),
+}));
 
 async function loadRecords(): Promise<void> {
   if (!currentBabyId.value) return;
@@ -106,8 +71,8 @@ async function run(action: () => Promise<void>): Promise<void> {
 onMounted(() => {
   if (session.value) {
     run(async () => {
-      await loadBabies();
-      await Promise.all([loadSettings(), loadDictionary(), loadRecords()]);
+      await loadContext();
+      await loadRecords();
     });
   }
 });
@@ -216,57 +181,9 @@ async function confirmVoid(): Promise<void> {
   }
 }
 
-function switchBaby(id: string): void {
-  currentBabyId.value = id;
-  saveCurrentBabyId(id);
+function switchCurrentBaby(id: string): void {
+  switchBaby(id);
   run(loadRecords);
-}
-
-function summarize(record: RecordRow): string {
-  const data = record.data;
-  if (record.type === "feed") {
-    const parts: string[] = [];
-    if (data.breast_min) parts.push(`亲喂 ${data.breast_min} 分钟`);
-    if (data.bottle_ml) parts.push(`瓶喂母乳 ${data.bottle_ml} ml`);
-    if (data.milk_ml) parts.push(`奶粉 ${data.milk_ml} ml`);
-    if (data.water_ml) parts.push(`水 ${data.water_ml} ml`);
-    if (data.solid_count) parts.push(`辅食 ${data.solid_count} 次`);
-    return parts.join(" · ") || "喂养";
-  }
-  if (record.type === "diaper") {
-    const parts: string[] = [];
-    if (data.urine_amount) parts.push(`小便(${data.urine_amount})`);
-    if (data.stool_amount) {
-      const shape = data.stool_shape ? `·${data.stool_shape}` : "";
-      const color = data.stool_color ? `·${data.stool_color}` : "";
-      parts.push(`大便(${data.stool_amount}${shape}${color})`);
-    }
-    return parts.join(" + ") || "尿布";
-  }
-  return `体温 ${data.celsius}°C`;
-}
-
-function typeLabel(type: RecordType): string {
-  if (type === "feed") return "喂养";
-  if (type === "diaper") return "尿布";
-  return "体温";
-}
-
-function iconOf(record: RecordRow): string {
-  if (record.type === "feed") return "🍼";
-  if (record.type === "diaper") return record.data.stool_amount ? "🟤" : "💦";
-  return "🌡️";
-}
-
-function fmtTime(iso: string): string {
-  const date = new Date(iso);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
-function fmtDateTime(iso: string): string {
-  const date = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 </script>
 
@@ -287,7 +204,7 @@ function fmtDateTime(iso: string): string {
               value-key="id"
               size="small"
               variant="outlined"
-              @update:model-value="switchBaby"
+              @update:model-value="switchCurrentBaby"
             />
           </div>
           <ThemeToggle />
@@ -335,15 +252,15 @@ function fmtDateTime(iso: string): string {
       <var-cell
         v-for="record in records"
         :key="record.id"
-        :title="summarize(record) + (record.data.note ? ` · ${record.data.note}` : '')"
-        :description="`${fmtTime(record.occurredAt)} · ${record.caregiverNickname ?? '未知'}`"
+        :title="summarizeRecord(record) + (record.data.note ? ` · ${record.data.note}` : '')"
+        :description="`${formatTime(record.occurredAt)} · ${record.caregiverNickname ?? '未知'}`"
         :class="{ 'opacity-60': record.status === 'voided' }"
         :title-class="record.status === 'voided' ? 'line-through' : undefined"
         ripple
         @click="openDetail(record)"
       >
         <template #icon>
-          <span class="w-8 text-center text-xl" aria-hidden="true">{{ iconOf(record) }}</span>
+          <span class="w-8 text-center text-xl" aria-hidden="true">{{ recordIcon(record) }}</span>
         </template>
         <template #extra>
           <var-chip :type="record.status === 'voided' ? 'danger' : 'default'" size="mini">
@@ -367,7 +284,7 @@ function fmtDateTime(iso: string): string {
       <div v-if="selectedRecord" class="max-h-[80vh] overflow-y-auto rounded-t-2xl p-5 pb-8">
         <div class="flex items-center justify-between">
           <h3 class="text-base font-semibold">
-            {{ iconOf(selectedRecord) }} {{ typeLabel(selectedRecord.type) }}记录
+            {{ recordIcon(selectedRecord) }} {{ recordTypeLabel(selectedRecord.type) }}记录
           </h3>
           <var-chip v-if="selectedRecord.status === 'voided'" type="danger" size="mini">
             已作废
@@ -375,10 +292,10 @@ function fmtDateTime(iso: string): string {
         </div>
 
         <var-paper class="mt-3 p-3 text-sm" :elevation="false">{{
-          summarize(selectedRecord)
+          summarizeRecord(selectedRecord)
         }}</var-paper>
         <div class="mt-3 space-y-1 text-xs text-[var(--color-text-disabled)]">
-          <p>时间：{{ fmtDateTime(selectedRecord.occurredAt) }}</p>
+          <p>时间：{{ formatDateTime(selectedRecord.occurredAt) }}</p>
           <p>记录人：{{ selectedRecord.caregiverNickname ?? "未知" }}</p>
           <p v-if="selectedRecord.data.note">备注：{{ selectedRecord.data.note }}</p>
           <p>版本：v{{ selectedRecord.version }}</p>
@@ -412,13 +329,13 @@ function fmtDateTime(iso: string): string {
         </div>
 
         <var-paper v-if="selectedVersionIndex === -1" class="mt-3 p-3 text-sm" :elevation="false">
-          {{ summarize(selectedRecord) }}
+          {{ summarizeRecord(selectedRecord) }}
         </var-paper>
         <var-paper v-else class="mt-3 p-3 text-sm" :elevation="false">
-          <p>{{ summarize(versions[selectedVersionIndex].snapshot) }}</p>
+          <p>{{ summarizeRecord(versions[selectedVersionIndex].snapshot) }}</p>
           <p class="mt-1 text-xs text-[var(--color-text-disabled)]">
             修改人：{{ versions[selectedVersionIndex].changedByNickname ?? "未知" }} ·
-            {{ fmtDateTime(versions[selectedVersionIndex].changedAt) }}
+            {{ formatDateTime(versions[selectedVersionIndex].changedAt) }}
           </p>
         </var-paper>
 
@@ -452,9 +369,9 @@ function fmtDateTime(iso: string): string {
       :milk-default-ml="settings.milkDefaultMl"
       :water-default-ml="settings.waterDefaultMl"
       :quick-notes="settings.quickNotes"
-      :amounts="dictionary.amount"
-      :shapes="dictionary.shape"
-      :colors="dictionary.color"
+      :amounts="dictionaryLabels.amount"
+      :shapes="dictionaryLabels.shape"
+      :colors="dictionaryLabels.color"
       :busy="saving"
       @submit="submitRecord"
     />
