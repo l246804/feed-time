@@ -23,6 +23,7 @@ declare module 'vue' {
     VarChip: typeof import('@varlet/ui')['_ChipComponent']
     VarCounter: typeof import('@varlet/ui')['_CounterComponent']
     VarDialog: typeof import('@varlet/ui')['_DialogComponent']
+    VarForm: typeof import('@varlet/ui')['_FormComponent']
     VarIcon: typeof import('@varlet/ui')['_IconComponent']
     VarInput: typeof import('@varlet/ui')['_InputComponent']
     VarLoading: typeof import('@varlet/ui')['_LoadingComponent']

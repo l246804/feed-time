@@ -8,6 +8,9 @@ import { defineConfig } from "vite-plus";
 import { unocssBuildCss } from "./vite/unocss-build-css";
 
 export default defineConfig({
+  server: {
+    host: true,
+  },
   staged: {
     "*": "vp check --fix",
   },

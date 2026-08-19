@@ -60,10 +60,10 @@ describe("配置 API", () => {
       "超多",
     ]);
     expect(data.dictionary.shape.map((i: { label: string }) => i.label)).toEqual([
-      "成形",
-      "软",
       "稀",
-      "水样",
+      "糊",
+      "干",
+      "其他",
     ]);
     expect(data.dictionary.color.map((i: { label: string }) => i.label)).toEqual([
       "黄",

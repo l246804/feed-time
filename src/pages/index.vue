@@ -34,6 +34,8 @@ const versions = ref<RecordVersionRow[]>([]);
 const detailShow = ref(false);
 const voidShow = ref(false);
 const selectedVersionIndex = ref(-1);
+const saving = ref(false);
+const versionsLoading = ref(false);
 
 const currentBaby = computed(
   () => babies.value.find((baby) => baby.id === currentBabyId.value) ?? null,
@@ -121,7 +123,18 @@ function openDetail(record: RecordRow): void {
   selectedRecord.value = record;
   selectedVersionIndex.value = -1;
   detailShow.value = true;
-  run(() => loadVersions(record.id));
+  loadVersionsQuietly(record.id);
+}
+
+async function loadVersionsQuietly(id: string): Promise<void> {
+  versionsLoading.value = true;
+  try {
+    await loadVersions(id);
+  } catch (cause) {
+    error.value = String(cause);
+  } finally {
+    versionsLoading.value = false;
+  }
 }
 
 function selectVersion(index: number): void {
@@ -143,7 +156,9 @@ async function submitRecord(payload: {
   recordId?: string;
 }): Promise<void> {
   if (!session.value) return;
-  await run(async () => {
+  saving.value = true;
+  error.value = "";
+  try {
     let updated: { record: RecordRow };
     if (payload.recordId) {
       updated = await sendJson<{ record: RecordRow }>(
@@ -170,14 +185,20 @@ async function submitRecord(payload: {
     if (payload.recordId && selectedRecord.value?.id === payload.recordId) {
       selectedRecord.value = updated.record;
       detailShow.value = true;
-      await loadVersions(payload.recordId);
+      await loadVersionsQuietly(payload.recordId);
     }
-  });
+  } catch (cause) {
+    error.value = String(cause);
+  } finally {
+    saving.value = false;
+  }
 }
 
 async function confirmVoid(): Promise<void> {
   if (!selectedRecord.value) return;
-  await run(async () => {
+  saving.value = true;
+  error.value = "";
+  try {
     const data = await sendJson<{ record: RecordRow }>(
       `/api/records/${selectedRecord.value!.id}/void`,
       {
@@ -187,8 +208,12 @@ async function confirmVoid(): Promise<void> {
     voidShow.value = false;
     selectedRecord.value = data.record;
     await loadRecords();
-    await loadVersions(data.record.id);
-  });
+    await loadVersionsQuietly(data.record.id);
+  } catch (cause) {
+    error.value = String(cause);
+  } finally {
+    saving.value = false;
+  }
 }
 
 function switchBaby(id: string): void {
@@ -281,20 +306,20 @@ function fmtDateTime(iso: string): string {
       </var-paper>
 
       <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <var-paper
+        <var-card
           v-for="card in RECORD_CARDS"
           :key="card.key"
-          :elevation="false"
+          hoverable
           ripple
+          :elevation="2"
+          :style="{ '--card-padding': '0', '--card-content-margin': '0' }"
           @click="openSheet(card)"
         >
-          <div
-            class="flex min-h-24 flex-col items-center justify-center gap-2 text-sm font-semibold"
-          >
-            <span class="text-2xl" aria-hidden="true">{{ card.icon }}</span>
-            {{ card.label }}
+          <div class="flex min-h-24 flex-col items-center justify-center gap-2 py-3 text-center">
+            <span class="text-3xl leading-none" aria-hidden="true">{{ card.icon }}</span>
+            <span class="text-sm font-medium text-[var(--color-on-surface)]">{{ card.label }}</span>
           </div>
-        </var-paper>
+        </var-card>
       </div>
 
       <div class="mt-5 text-xs text-[var(--color-text-disabled)]">今天 · 时间线</div>
@@ -303,7 +328,7 @@ function fmtDateTime(iso: string): string {
       </div>
       <var-result
         v-else-if="records.length === 0"
-        type="info"
+        type="empty"
         title="还没有记录"
         description="点上面的卡片开始吧"
       />
@@ -321,7 +346,9 @@ function fmtDateTime(iso: string): string {
           <span class="w-8 text-center text-xl" aria-hidden="true">{{ iconOf(record) }}</span>
         </template>
         <template #extra>
-          <var-chip v-if="record.status === 'voided'" type="danger" size="mini">已作废</var-chip>
+          <var-chip :type="record.status === 'voided' ? 'danger' : 'default'" size="mini">
+            {{ record.status === "voided" ? "已作废" : `v${record.version}` }}
+          </var-chip>
         </template>
       </var-cell>
     </main>
@@ -360,14 +387,17 @@ function fmtDateTime(iso: string): string {
         <div class="mt-4 text-xs text-[var(--color-text-disabled)]">
           历史版本（{{ versions.length }}）
         </div>
-        <div class="mt-2 flex flex-wrap gap-2">
+        <div v-if="versionsLoading" class="mt-2 flex justify-center py-2">
+          <var-loading description="加载版本中…" size="small" />
+        </div>
+        <div v-else class="mt-2 flex flex-wrap gap-2">
           <var-chip
             type="primary"
             :plain="selectedVersionIndex !== -1"
             size="small"
             @click="selectVersion(-1)"
           >
-            当前 v{{ selectedRecord.version }}
+            v{{ selectedRecord.version }}
           </var-chip>
           <var-chip
             v-for="(version, index) in versions"
@@ -387,7 +417,7 @@ function fmtDateTime(iso: string): string {
         <var-paper v-else class="mt-3 p-3 text-sm" :elevation="false">
           <p>{{ summarize(versions[selectedVersionIndex].snapshot) }}</p>
           <p class="mt-1 text-xs text-[var(--color-text-disabled)]">
-            修改人：{{ versions[selectedVersionIndex].changedBy }} ·
+            修改人：{{ versions[selectedVersionIndex].changedByNickname ?? "未知" }} ·
             {{ fmtDateTime(versions[selectedVersionIndex].changedAt) }}
           </p>
         </var-paper>
@@ -425,6 +455,7 @@ function fmtDateTime(iso: string): string {
       :amounts="dictionary.amount"
       :shapes="dictionary.shape"
       :colors="dictionary.color"
+      :busy="saving"
       @submit="submitRecord"
     />
   </div>

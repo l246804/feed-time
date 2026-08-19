@@ -27,6 +27,7 @@ export interface HouseholdSettings {
 export interface RecordVersionRow {
   snapshot: RecordRow;
   changedBy: string;
+  changedByNickname: string | null;
   changedAt: string;
 }
 

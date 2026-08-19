@@ -123,6 +123,7 @@ describe("记录 API", () => {
     expect(versions.data.versions).toHaveLength(2);
     expect(versions.data.versions[0].snapshot.data.milk_ml).toBe(90);
     expect(versions.data.versions[1].snapshot.data.milk_ml).toBe(120);
+    expect(versions.data.versions[0].changedByNickname).toBe("妈妈");
   });
 
   it("作废后不可再编辑，重复作废返回 409", async () => {

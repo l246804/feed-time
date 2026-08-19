@@ -8,9 +8,12 @@ export const DICTIONARY_KINDS = new Set<DictionaryKind>(["amount", "color", "sha
 
 export const BUILTIN_DICTIONARY: Record<DictionaryKind, string[]> = {
   amount: ["少", "中", "多", "超多"],
-  shape: ["成形", "软", "稀", "水样"],
+  shape: ["稀", "糊", "干", "其他"],
   color: ["黄", "绿", "棕", "深色", "其他"],
 };
+
+/** 旧版内置形状字典（迁移判定用）。 */
+const LEGACY_SHAPE_BUILTINS = ["成形", "软", "稀", "水样"];
 
 export interface DictionaryItem {
   id: string;
@@ -27,6 +30,39 @@ export function validateKind(value: unknown): DictionaryKind {
   return value as DictionaryKind;
 }
 
+/**
+ * 已植入过旧形状字典的家庭，若内置项仍是旧全集（用户未删改），
+ * 则替换为新默认；已自定义的家庭保持原样。幂等。
+ */
+async function migrateLegacyShapeBuiltins(householdId: string): Promise<void> {
+  const db = getDb();
+  const { rows = [] } = await db.sql`
+    SELECT label FROM dictionary
+    WHERE household_id = ${householdId} AND kind = 'shape' AND is_builtin = 1
+  `;
+  const builtinLabels = rows.map((row) => (row as { label: string }).label);
+  if (builtinLabels.length !== LEGACY_SHAPE_BUILTINS.length) return;
+  if (LEGACY_SHAPE_BUILTINS.some((label) => !builtinLabels.includes(label))) return;
+
+  const { rows: allRows = [] } = await db.sql`
+    SELECT label FROM dictionary
+    WHERE household_id = ${householdId} AND kind = 'shape'
+  `;
+  const allLabels = allRows.map((row) => (row as { label: string }).label);
+  if (BUILTIN_DICTIONARY.shape.some((label) => allLabels.includes(label))) return;
+
+  await db.sql`
+    DELETE FROM dictionary
+    WHERE household_id = ${householdId} AND kind = 'shape' AND is_builtin = 1
+  `;
+  for (let i = 0; i < BUILTIN_DICTIONARY.shape.length; i += 1) {
+    await db.sql`
+      INSERT INTO dictionary (id, household_id, kind, label, sort, is_builtin)
+      VALUES (${randomUUID()}, ${householdId}, 'shape', ${BUILTIN_DICTIONARY.shape[i]}, ${i}, 1)
+    `;
+  }
+}
+
 /** 家庭首次读取字典时植入内置推荐值（幂等）。 */
 export async function seedBuiltinDictionary(householdId: string): Promise<void> {
   await ensureSchema();
@@ -39,7 +75,10 @@ export async function seedBuiltinDictionary(householdId: string): Promise<void> 
   const { rows = [] } = await db.sql`
     SELECT dictionary_seeded FROM household_setting WHERE household_id = ${householdId} LIMIT 1
   `;
-  if ((rows[0] as { dictionary_seeded: number }).dictionary_seeded === 1) return;
+  if ((rows[0] as { dictionary_seeded: number }).dictionary_seeded === 1) {
+    await migrateLegacyShapeBuiltins(householdId);
+    return;
+  }
   for (const kind of DICTIONARY_KINDS) {
     const labels = BUILTIN_DICTIONARY[kind];
     for (let i = 0; i < labels.length; i += 1) {

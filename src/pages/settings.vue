@@ -40,6 +40,29 @@ const currentBabyId = ref(loadCurrentBabyId());
 const busy = ref(false);
 const error = ref("");
 
+type Validatable = { validate: () => Promise<boolean> };
+const createForm = ref<Validatable | null>(null);
+const joinForm = ref<Validatable | null>(null);
+const babyForm = ref<Validatable | null>(null);
+const noteForm = ref<Validatable | null>(null);
+const defaultsForm = ref<Validatable | null>(null);
+const dictionaryForms = ref<Record<string, Validatable | null>>({
+  amount: null,
+  shape: null,
+  color: null,
+});
+
+function requiredRule(label: string): (value: string) => string | true {
+  return (value: string) => (value.trim() ? true : `${label}不能为空`);
+}
+const formNameRules = [requiredRule("家庭名称")];
+const nicknameRules = [requiredRule("昵称")];
+const joinCodeRules = [requiredRule("邀请码")];
+const babyNameRules = [requiredRule("宝宝昵称")];
+const noteRules = [requiredRule("备注内容")];
+const dictionaryLabelRules = [requiredRule("选项名称")];
+const nonNegativeRule = (value: number) => (value >= 0 ? true : "不能小于 0");
+
 const milkDefaultMl = ref(10);
 const waterDefaultMl = ref(10);
 const quickNotes = ref<string[]>([]);
@@ -114,6 +137,11 @@ async function createHousehold(): Promise<void> {
   });
 }
 
+async function submitCreateHousehold(): Promise<void> {
+  if (!(await createForm.value?.validate())) return;
+  await createHousehold();
+}
+
 async function joinHousehold(): Promise<void> {
   await run(async () => {
     const data = await sendJson<{
@@ -139,6 +167,11 @@ async function joinHousehold(): Promise<void> {
   });
 }
 
+async function submitJoinHousehold(): Promise<void> {
+  if (!(await joinForm.value?.validate())) return;
+  await joinHousehold();
+}
+
 async function addBaby(): Promise<void> {
   if (!session.value) return;
   await run(async () => {
@@ -146,9 +179,19 @@ async function addBaby(): Promise<void> {
       householdId: session.value!.householdId,
       name: babyName.value,
     });
+    const wasEmpty = babies.value.length === 0 || !currentBabyId.value;
     babies.value.push(data.baby);
+    if (wasEmpty) {
+      currentBabyId.value = data.baby.id;
+      saveCurrentBabyId(data.baby.id);
+    }
     babyName.value = "";
   });
+}
+
+async function submitAddBaby(): Promise<void> {
+  if (!(await babyForm.value?.validate())) return;
+  await addBaby();
 }
 
 async function saveDefaults(): Promise<void> {
@@ -170,6 +213,11 @@ async function saveDefaults(): Promise<void> {
   });
 }
 
+async function submitSaveDefaults(): Promise<void> {
+  if (!(await defaultsForm.value?.validate())) return;
+  await saveDefaults();
+}
+
 async function addQuickNote(): Promise<void> {
   if (!session.value) return;
   const note = noteInput.value.trim();
@@ -184,6 +232,11 @@ async function addQuickNote(): Promise<void> {
     quickNotes.value = data.settings.quickNotes;
     noteInput.value = "";
   });
+}
+
+async function submitAddQuickNote(): Promise<void> {
+  if (!(await noteForm.value?.validate())) return;
+  await addQuickNote();
 }
 
 async function removeQuickNote(note: string): Promise<void> {
@@ -212,6 +265,17 @@ async function addDictionaryItem(kind: string): Promise<void> {
     dictionary.value[kind].push(data.item);
     dictionaryInputs.value[kind] = "";
   });
+}
+
+function setDictionaryForm(kind: string): (el: unknown) => void {
+  return (el: unknown) => {
+    dictionaryForms.value[kind] = el as Validatable | null;
+  };
+}
+
+async function submitAddDictionaryItem(kind: string): Promise<void> {
+  if (!(await dictionaryForms.value[kind]?.validate())) return;
+  await addDictionaryItem(kind);
 }
 
 async function removeDictionaryItem(kind: string, id: string): Promise<void> {
@@ -288,20 +352,50 @@ onMounted(() => {
     <template v-if="!session">
       <var-card class="mx-4 mt-4 p-4">
         <h2 class="font-semibold">创建家庭</h2>
-        <var-input v-model="formName" placeholder="家庭名称（如：团团家）" class="mt-3" />
-        <var-input v-model="formNickname" placeholder="你的昵称（如：妈妈）" class="mt-3" />
-        <var-button type="primary" block :loading="busy" class="mt-4" @click="createHousehold">
-          创建
-        </var-button>
+        <var-form ref="createForm" class="mt-3">
+          <var-input
+            v-model="formName"
+            placeholder="家庭名称（如：团团家）"
+            :rules="formNameRules"
+          />
+          <var-input
+            v-model="formNickname"
+            placeholder="你的昵称（如：妈妈）"
+            :rules="nicknameRules"
+            class="mt-3"
+          />
+          <var-button
+            type="primary"
+            block
+            :loading="busy"
+            class="mt-4"
+            @click="submitCreateHousehold"
+          >
+            创建
+          </var-button>
+        </var-form>
       </var-card>
 
       <var-card class="mx-4 mt-4 p-4">
         <h2 class="font-semibold">加入家庭</h2>
-        <var-input v-model="joinCode" placeholder="邀请码" class="mt-3" />
-        <var-input v-model="joinNickname" placeholder="你的昵称" class="mt-3" />
-        <var-button type="primary" block :loading="busy" class="mt-4" @click="joinHousehold">
-          加入
-        </var-button>
+        <var-form ref="joinForm" class="mt-3">
+          <var-input v-model="joinCode" placeholder="邀请码" :rules="joinCodeRules" />
+          <var-input
+            v-model="joinNickname"
+            placeholder="你的昵称"
+            :rules="nicknameRules"
+            class="mt-3"
+          />
+          <var-button
+            type="primary"
+            block
+            :loading="busy"
+            class="mt-4"
+            @click="submitJoinHousehold"
+          >
+            加入
+          </var-button>
+        </var-form>
       </var-card>
     </template>
 
@@ -345,25 +439,34 @@ onMounted(() => {
             </div>
           </template>
         </var-cell>
-        <div class="flex gap-2 p-4">
-          <var-input v-model="babyName" placeholder="宝宝昵称" />
-          <var-button type="primary" :loading="busy" @click="addBaby">添加</var-button>
+        <div class="p-4">
+          <var-form ref="babyForm" class="flex gap-2">
+            <var-input
+              v-model="babyName"
+              placeholder="宝宝昵称"
+              :rules="babyNameRules"
+              class="flex-1"
+            />
+            <var-button type="primary" :loading="busy" @click="submitAddBaby">添加</var-button>
+          </var-form>
         </div>
       </var-card>
 
       <var-card class="mx-4 mt-4 p-4">
         <h2 class="font-semibold">记录默认值</h2>
-        <div class="mt-3 flex items-center justify-between">
-          <span class="text-sm">奶粉默认量（ml）</span>
-          <var-counter v-model="milkDefaultMl" :min="0" :step="5" />
-        </div>
-        <div class="mt-3 flex items-center justify-between">
-          <span class="text-sm">喝水默认量（ml）</span>
-          <var-counter v-model="waterDefaultMl" :min="0" :step="5" />
-        </div>
-        <var-button type="primary" block :loading="busy" class="mt-4" @click="saveDefaults">
-          保存默认值
-        </var-button>
+        <var-form ref="defaultsForm">
+          <div class="mt-3 flex items-center justify-between">
+            <span class="text-sm">奶粉默认量（ml）</span>
+            <var-counter v-model="milkDefaultMl" :min="0" :step="5" :rules="[nonNegativeRule]" />
+          </div>
+          <div class="mt-3 flex items-center justify-between">
+            <span class="text-sm">喝水默认量（ml）</span>
+            <var-counter v-model="waterDefaultMl" :min="0" :step="5" :rules="[nonNegativeRule]" />
+          </div>
+          <var-button type="primary" block :loading="busy" class="mt-4" @click="submitSaveDefaults">
+            保存默认值
+          </var-button>
+        </var-form>
       </var-card>
 
       <var-card class="mx-4 mt-4 p-4">
@@ -376,9 +479,16 @@ onMounted(() => {
             {{ note }}
           </var-chip>
         </div>
-        <div class="mt-3 flex gap-2">
-          <var-input v-model="noteInput" placeholder="如：AD 已吃" />
-          <var-button type="primary" :loading="busy" @click="addQuickNote">添加</var-button>
+        <div class="mt-3">
+          <var-form ref="noteForm" class="flex gap-2">
+            <var-input
+              v-model="noteInput"
+              placeholder="如：AD 已吃"
+              :rules="noteRules"
+              class="flex-1"
+            />
+            <var-button type="primary" :loading="busy" @click="submitAddQuickNote">添加</var-button>
+          </var-form>
         </div>
       </var-card>
 
@@ -396,11 +506,18 @@ onMounted(() => {
               {{ item.label }}
             </var-chip>
           </div>
-          <div class="mt-2 flex gap-2">
-            <var-input v-model="dictionaryInputs[kind.key]" placeholder="新增选项" />
-            <var-button type="primary" :loading="busy" @click="addDictionaryItem(kind.key)">
-              添加
-            </var-button>
+          <div class="mt-2">
+            <var-form :ref="setDictionaryForm(kind.key)" class="flex gap-2">
+              <var-input
+                v-model="dictionaryInputs[kind.key]"
+                placeholder="新增选项"
+                :rules="dictionaryLabelRules"
+                class="flex-1"
+              />
+              <var-button type="primary" :loading="busy" @click="submitAddDictionaryItem(kind.key)">
+                添加
+              </var-button>
+            </var-form>
           </div>
         </div>
       </var-card>

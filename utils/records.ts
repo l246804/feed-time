@@ -287,6 +287,7 @@ export async function listRecords(input: ListRecordsInput): Promise<RecordRow[]>
 export interface RecordVersionRow {
   snapshot: RecordRow;
   changedBy: string;
+  changedByNickname: string | null;
   changedAt: string;
 }
 
@@ -297,17 +298,21 @@ export async function getRecordVersions(id: string): Promise<RecordVersionRow[]>
     throw createError({ statusCode: 404, statusMessage: "记录不存在" });
   }
   const stmt = db.prepare(`
-    SELECT snapshot_json, changed_by, changed_at FROM record_version
-    WHERE record_id = ? ORDER BY changed_at ASC
+    SELECT v.snapshot_json, v.changed_by, v.changed_at, c.nickname AS changed_by_nickname
+    FROM record_version v
+    LEFT JOIN caregiver c ON c.id = v.changed_by
+    WHERE v.record_id = ? ORDER BY v.changed_at ASC
   `);
   const rows = (await stmt.bind(id).all()) as unknown as {
     snapshot_json: string;
     changed_by: string;
     changed_at: string;
+    changed_by_nickname: string | null;
   }[];
   return rows.map((row) => ({
     snapshot: JSON.parse(row.snapshot_json) as RecordRow,
     changedBy: row.changed_by,
+    changedByNickname: row.changed_by_nickname,
     changedAt: row.changed_at,
   }));
 }
