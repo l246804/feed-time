@@ -27,6 +27,8 @@ export const context = reactive({
   session: loadSession() as Session | null,
   babies: [] as { id: string; name: string }[],
   currentBabyId: loadCurrentBabyId(),
+  /** 家庭数据是否已从服务端加载完成（加载完成前默认值不应可交互）。 */
+  loaded: false,
   settings: { ...EMPTY_SETTINGS },
   dictionary: {
     amount: [] as DictionaryItem[],
@@ -59,6 +61,7 @@ export async function loadContext(): Promise<void> {
   const next = syncCurrentBabyId(context.babies, context.currentBabyId);
   context.currentBabyId = next;
   if (next) saveCurrentBabyId(next);
+  context.loaded = true;
 }
 
 /** 切换当前宝宝并持久化选择。 */
@@ -72,6 +75,7 @@ export function applySession(next: Session): void {
   saveSession(next);
   context.session = next;
   context.currentBabyId = null;
+  context.loaded = false;
   clearCurrentBabyId();
 }
 
@@ -82,6 +86,7 @@ export function resetContext(): void {
   context.session = null;
   context.currentBabyId = null;
   context.babies = [];
+  context.loaded = false;
   context.settings = { ...EMPTY_SETTINGS };
   context.dictionary = { amount: [], shape: [], color: [] };
 }

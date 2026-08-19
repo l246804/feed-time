@@ -77,7 +77,7 @@
 - **测试缝**：REST API（`tests/*.test.ts`）+ 生产冒烟 + 前端纯逻辑单测（`src/*.test.ts`）。✅
 - **Nitro 集成**：`vp build` 产出 `.output/`，`node .output/server/index.mjs` 启动。✅
 - **数据模型**：`household / caregiver / baby / record / record_version /
-dictionary / household_setting` 与规格一致，含 `device_key`、`status`、`data_json`。✅
+dictionary / dictionary_seed / household_setting` 与规格一致，含 `device_key`、`status`、`data_json`。✅
 - **无认证**：无登录/密码，安全由局域网边界承担（ADR 0001）。✅
 - **版本与作废**：编辑先写 `record_version` 再更新；作废 = `status=voided`，
   作废记录拒绝编辑（409），无恢复入口。✅

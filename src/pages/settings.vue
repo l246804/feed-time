@@ -393,7 +393,7 @@ onMounted(() => {
         </div>
       </var-card>
 
-      <var-card class="mx-4 mt-4 p-4">
+      <var-card v-if="context.loaded" class="mx-4 mt-4 p-4">
         <h2 class="font-semibold">记录默认值</h2>
         <var-form ref="defaultsForm">
           <div class="mt-3 flex items-center justify-between">
@@ -420,7 +420,7 @@ onMounted(() => {
         </var-form>
       </var-card>
 
-      <var-card class="mx-4 mt-4 p-4">
+      <var-card v-if="context.loaded" class="mx-4 mt-4 p-4">
         <h2 class="font-semibold">快捷备注</h2>
         <p class="mt-1 text-xs text-[var(--color-text-disabled)]">
           记录界面的快捷区只在有备注时显示
