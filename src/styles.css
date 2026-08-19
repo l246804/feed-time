@@ -6,3 +6,9 @@ html {
 html.dark {
   color-scheme: dark;
 }
+
+/* 页面底色跟随 Varlet 主题（浅色/深色由 --color-surface-container 切换） */
+.page {
+  min-height: 100vh;
+  background: var(--color-surface-container);
+}

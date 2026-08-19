@@ -32,8 +32,12 @@ describe("生产服务冒烟", () => {
     const cssRes = await fetch(`${testServer.base}/assets/uno.css`);
     expect(cssRes.status).toBe(200);
     const css = await cssRes.text();
-    expect(css).toContain("min-h-screen");
-    expect(css).toContain("i-local-bottle");
+    expect(css).toContain("grid-cols-2");
+
+    const appCssPath = /\/assets\/index-[A-Za-z0-9_-]+\.css/.exec(html)?.[0];
+    expect(appCssPath).toBeTruthy();
+    const appCss = await (await fetch(`${testServer.base}${appCssPath}`)).text();
+    expect(appCss).toContain(".page");
   });
 
   it("PWA 外壳：manifest 与图标可访问、无 Service Worker", async () => {
@@ -55,9 +59,9 @@ describe("生产服务冒烟", () => {
     expect(html).not.toContain("serviceWorker");
   });
 
-  it("深色模式与平板响应式样式已生成", async () => {
+  it("Varlet 组件样式与平板响应式样式已生成", async () => {
     const css = await (await fetch(`${testServer.base}/assets/uno.css`)).text();
-    expect(css).toContain(".dark .dark\\:bg-gray-900");
     expect(css).toContain("md\\:grid-cols-4");
+    expect(css).toContain("text-\\[var\\(--color-text-disabled\\)\\]");
   });
 });

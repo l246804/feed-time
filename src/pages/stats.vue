@@ -124,33 +124,31 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 pb-8 dark:bg-gray-900">
-    <header
-      class="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-800"
-    >
-      <div>
-        <router-link to="/" class="text-sm text-blue-600 dark:text-blue-400">← 返回</router-link>
-        <h1 class="mt-1 text-lg font-bold text-gray-800 dark:text-gray-100">统计</h1>
-      </div>
-      <div class="flex items-center gap-3">
-        <select
-          v-if="babies.length > 0"
-          :value="currentBabyId ?? ''"
-          class="rounded-full border border-blue-600 px-3 py-1 text-sm font-semibold text-blue-600 dark:border-blue-400 dark:bg-gray-800 dark:text-blue-400"
-          @change="switchBaby(($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="baby in babies" :key="baby.id" :value="baby.id">{{ baby.name }}</option>
-        </select>
-        <ThemeToggle />
-      </div>
-    </header>
+  <div class="page pb-8">
+    <var-app-bar type="surface" border>
+      <template #left>
+        <var-button text size="small" @click="$router.push('/')">← 返回</var-button>
+      </template>
+      <template #default>统计</template>
+      <template #right>
+        <div class="flex items-center gap-2">
+          <div v-if="babies.length > 0" class="w-28">
+            <var-select
+              :model-value="currentBabyId ?? undefined"
+              :options="babies"
+              label-key="name"
+              value-key="id"
+              size="small"
+              variant="outlined"
+              @update:model-value="switchBaby"
+            />
+          </div>
+          <ThemeToggle />
+        </div>
+      </template>
+    </var-app-bar>
 
-    <p
-      v-if="error"
-      class="mx-4 mt-3 rounded bg-red-50 p-2 text-sm text-red-600 dark:bg-red-950/50 dark:text-red-400"
-    >
-      {{ error }}
-    </p>
+    <var-alert v-if="error" type="danger" :message="error" class="mx-4 mt-3" />
 
     <main v-if="session" class="mx-auto max-w-3xl px-4">
       <div class="mt-4 flex gap-2">
@@ -170,65 +168,62 @@ onBeforeUnmount(() => {
         </var-chip>
       </div>
 
-      <div v-if="loading" class="mt-6 text-center text-sm text-gray-400">加载中…</div>
-      <div v-else-if="!latest" class="mt-6 text-center text-sm text-gray-400">还没有统计数据</div>
+      <div v-if="loading" class="mt-6 flex justify-center">
+        <var-loading description="加载中…" />
+      </div>
+      <var-result v-else-if="!latest" type="info" title="还没有统计数据" class="mt-4" />
 
       <template v-else>
-        <div class="mt-4 grid grid-cols-3 gap-2">
-          <div class="rounded-xl bg-white p-3 text-center dark:bg-gray-800">
-            <div class="text-lg font-bold text-blue-600 dark:text-blue-400">
+        <div class="mt-4 grid grid-cols-3 gap-2 md:grid-cols-6">
+          <var-paper class="p-3 text-center" :elevation="false">
+            <div class="text-lg font-bold text-blue-600">
               {{ latest.milkMl + latest.waterMl + latest.bottleMl }}
             </div>
-            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">奶量 ml</div>
-          </div>
-          <div class="rounded-xl bg-white p-3 text-center dark:bg-gray-800">
+            <div class="mt-1 text-xs text-[var(--color-text-disabled)]">奶量 ml</div>
+          </var-paper>
+          <var-paper class="p-3 text-center" :elevation="false">
             <div class="text-lg font-bold text-amber-500">{{ latest.breastMin }}</div>
-            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">亲喂 分钟</div>
-          </div>
-          <div class="rounded-xl bg-white p-3 text-center dark:bg-gray-800">
-            <div class="text-lg font-bold text-gray-700 dark:text-gray-200">
-              {{ latest.feedCount }}
-            </div>
-            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">喂养次数</div>
-          </div>
-          <div class="rounded-xl bg-white p-3 text-center dark:bg-gray-800">
-            <div class="text-lg font-bold text-gray-700 dark:text-gray-200">
+            <div class="mt-1 text-xs text-[var(--color-text-disabled)]">亲喂 分钟</div>
+          </var-paper>
+          <var-paper class="p-3 text-center" :elevation="false">
+            <div class="text-lg font-bold">{{ latest.feedCount }}</div>
+            <div class="mt-1 text-xs text-[var(--color-text-disabled)]">喂养次数</div>
+          </var-paper>
+          <var-paper class="p-3 text-center" :elevation="false">
+            <div class="text-lg font-bold">
               {{ latest.avgIntervalMinutes ?? "—" }}
             </div>
-            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">平均间隔 分</div>
-          </div>
-          <div class="rounded-xl bg-white p-3 text-center dark:bg-gray-800">
-            <div class="text-lg font-bold text-gray-700 dark:text-gray-200">
-              {{ latest.diaperCount }}
-            </div>
-            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">尿布次数</div>
-          </div>
-          <div class="rounded-xl bg-white p-3 text-center dark:bg-gray-800">
-            <div class="text-lg font-bold text-gray-700 dark:text-gray-200">
-              {{ latest.stoolCount }}
-            </div>
-            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">大便次数</div>
-          </div>
+            <div class="mt-1 text-xs text-[var(--color-text-disabled)]">平均间隔 分</div>
+          </var-paper>
+          <var-paper class="p-3 text-center" :elevation="false">
+            <div class="text-lg font-bold">{{ latest.diaperCount }}</div>
+            <div class="mt-1 text-xs text-[var(--color-text-disabled)]">尿布次数</div>
+          </var-paper>
+          <var-paper class="p-3 text-center" :elevation="false">
+            <div class="text-lg font-bold">{{ latest.stoolCount }}</div>
+            <div class="mt-1 text-xs text-[var(--color-text-disabled)]">大便次数</div>
+          </var-paper>
         </div>
 
-        <div class="mt-4 rounded-xl bg-white p-3 dark:bg-gray-800">
+        <var-paper class="mt-4 p-3" :elevation="false">
           <div ref="chartEl" class="h-64 w-full" />
-        </div>
+        </var-paper>
 
-        <div class="mt-4 rounded-xl bg-white p-3 dark:bg-gray-800">
-          <div class="text-sm font-semibold text-gray-700 dark:text-gray-200">最近体温</div>
-          <div v-if="temperatures.length === 0" class="mt-2 text-xs text-gray-400">暂无</div>
+        <var-paper class="mt-4" :elevation="false">
+          <div class="px-3 pt-3 text-sm font-semibold">最近体温</div>
           <div
+            v-if="temperatures.length === 0"
+            class="px-3 pb-3 text-xs text-[var(--color-text-disabled)]"
+          >
+            暂无
+          </div>
+          <var-cell
             v-for="item in temperatures"
             :key="item.occurredAt"
-            class="mt-2 flex items-center justify-between text-sm"
-          >
-            <span class="text-gray-600 dark:text-gray-300">{{
-              new Date(item.occurredAt).toLocaleString()
-            }}</span>
-            <span class="font-semibold text-gray-800 dark:text-gray-100">{{ item.celsius }}°C</span>
-          </div>
-        </div>
+            :title="new Date(item.occurredAt).toLocaleString()"
+            :extra="`${item.celsius}°C`"
+          />
+        </var-paper>
       </template>
     </main>
   </div>

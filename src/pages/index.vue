@@ -246,149 +246,118 @@ function fmtDateTime(iso: string): string {
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
-    <header
-      class="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-800"
-    >
-      <div class="flex items-center gap-2">
+  <div class="page">
+    <var-app-bar type="surface" border>
+      <template #left>
         <div class="i-local-bottle text-2xl text-blue-600" aria-hidden="true" />
-        <h1 class="text-lg font-bold text-gray-800 dark:text-gray-100">喂时</h1>
-      </div>
-      <div class="flex items-center gap-3">
-        <select
-          v-if="babies.length > 0"
-          :value="currentBabyId ?? ''"
-          class="rounded-full border border-blue-600 px-3 py-1 text-sm font-semibold text-blue-600 dark:border-blue-400 dark:bg-gray-800 dark:text-blue-400"
-          @change="switchBaby(($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="baby in babies" :key="baby.id" :value="baby.id">{{ baby.name }}</option>
-        </select>
-        <ThemeToggle />
-        <router-link to="/stats" class="text-sm text-blue-600 dark:text-blue-400">统计</router-link>
-        <router-link to="/settings" class="text-sm text-blue-600 dark:text-blue-400"
-          >设置</router-link
-        >
-      </div>
-    </header>
+      </template>
+      <template #default>喂时</template>
+      <template #right>
+        <div class="flex items-center gap-2">
+          <div v-if="babies.length > 0" class="w-28">
+            <var-select
+              :model-value="currentBabyId ?? undefined"
+              :options="babies"
+              label-key="name"
+              value-key="id"
+              size="small"
+              variant="outlined"
+              @update:model-value="switchBaby"
+            />
+          </div>
+          <ThemeToggle />
+          <var-button text size="small" @click="$router.push('/stats')">统计</var-button>
+          <var-button text size="small" @click="$router.push('/settings')">设置</var-button>
+        </div>
+      </template>
+    </var-app-bar>
 
-    <p
-      v-if="error"
-      class="mx-4 mt-3 rounded bg-red-50 p-2 text-sm text-red-600 dark:bg-red-950/50 dark:text-red-400"
-    >
-      {{ error }}
-    </p>
+    <var-alert v-if="error" type="danger" :message="error" class="mx-4 mt-3" />
 
     <main v-if="session && currentBaby" class="mx-auto w-full max-w-3xl px-4 pb-8">
-      <div
-        class="mt-4 flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800"
-      >
-        <span class="text-xs text-gray-500 dark:text-gray-400">当前宝宝</span>
-        <span
-          class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-600 dark:bg-blue-950/50 dark:text-blue-400"
-        >
-          {{ currentBaby.name }}
-        </span>
-      </div>
+      <var-paper class="mt-4 flex items-center justify-between px-3 py-2" :elevation="false">
+        <span class="text-xs text-[var(--color-text-disabled)]">当前宝宝</span>
+        <var-chip type="primary" size="small">{{ currentBaby.name }}</var-chip>
+      </var-paper>
 
       <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <button
+        <var-paper
           v-for="card in RECORD_CARDS"
           :key="card.key"
-          class="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white text-sm font-semibold text-gray-700 active:scale-95 active:bg-blue-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:active:bg-gray-700"
+          :elevation="false"
+          ripple
           @click="openSheet(card)"
         >
-          <span class="text-2xl" aria-hidden="true">{{ card.icon }}</span>
-          {{ card.label }}
-        </button>
+          <div
+            class="flex min-h-24 flex-col items-center justify-center gap-2 text-sm font-semibold"
+          >
+            <span class="text-2xl" aria-hidden="true">{{ card.icon }}</span>
+            {{ card.label }}
+          </div>
+        </var-paper>
       </div>
 
-      <div class="mt-5 text-xs text-gray-400">今天 · 时间线</div>
-      <div v-if="loading" class="mt-4 text-center text-sm text-gray-400">加载中…</div>
-      <div v-else-if="records.length === 0" class="mt-4 text-center text-sm text-gray-400">
-        还没有记录，点上面的卡片开始吧
+      <div class="mt-5 text-xs text-[var(--color-text-disabled)]">今天 · 时间线</div>
+      <div v-if="loading" class="mt-4 flex justify-center">
+        <var-loading description="加载中…" />
       </div>
-      <button
+      <var-result
+        v-else-if="records.length === 0"
+        type="info"
+        title="还没有记录"
+        description="点上面的卡片开始吧"
+      />
+      <var-cell
         v-for="record in records"
         :key="record.id"
-        class="mt-2 flex w-full items-start gap-3 rounded-xl border border-gray-200 bg-white p-3 text-left active:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:active:bg-gray-700"
-        :class="{ 'opacity-50': record.status === 'voided' }"
+        :title="summarize(record) + (record.data.note ? ` · ${record.data.note}` : '')"
+        :description="`${fmtTime(record.occurredAt)} · ${record.caregiverNickname ?? '未知'}`"
+        :class="{ 'opacity-60': record.status === 'voided' }"
+        :title-class="record.status === 'voided' ? 'line-through' : undefined"
+        ripple
         @click="openDetail(record)"
       >
-        <div class="w-8 text-center text-xl" aria-hidden="true">{{ iconOf(record) }}</div>
-        <div class="min-w-0 flex-1">
-          <div
-            class="text-sm text-gray-800 dark:text-gray-100"
-            :class="{ 'line-through': record.status === 'voided' }"
-          >
-            {{ summarize(record) }}
-            <span v-if="record.data.note" class="ml-1 text-xs text-gray-400"
-              >· {{ record.data.note }}</span
-            >
-            <span
-              v-if="record.status === 'voided'"
-              class="ml-2 inline-block rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-500 dark:bg-red-950/50 dark:text-red-400"
-            >
-              已作废
-            </span>
-          </div>
-          <div class="mt-1 text-xs text-gray-400">
-            {{ fmtTime(record.occurredAt) }} · {{ record.caregiverNickname ?? "未知" }}
-          </div>
-        </div>
-      </button>
+        <template #icon>
+          <span class="w-8 text-center text-xl" aria-hidden="true">{{ iconOf(record) }}</span>
+        </template>
+        <template #extra>
+          <var-chip v-if="record.status === 'voided'" type="danger" size="mini">已作废</var-chip>
+        </template>
+      </var-cell>
     </main>
 
-    <main v-else class="px-4 py-16 text-center">
-      <template v-if="session">
-        <p class="text-sm text-gray-500 dark:text-gray-300">还没有宝宝</p>
-        <router-link
-          to="/settings"
-          class="mt-3 inline-block text-sm text-blue-600 dark:text-blue-400"
-        >
-          去设置页添加宝宝
-        </router-link>
-      </template>
-      <template v-else>
-        <p class="text-sm text-gray-500 dark:text-gray-300">还没有加入家庭</p>
-        <router-link
-          to="/settings"
-          class="mt-3 inline-block text-sm text-blue-600 dark:text-blue-400"
-        >
-          去设置页创建或加入家庭
-        </router-link>
-      </template>
+    <main v-else class="px-4 py-16">
+      <var-result v-if="session" type="info" title="还没有宝宝" description="去设置页添加宝宝" />
+      <var-result v-else type="info" title="还没有加入家庭" description="去设置页创建或加入家庭" />
     </main>
 
-    <var-popup v-model:show="detailShow" position="bottom" :close-on-click-overlay="true">
-      <div
-        v-if="selectedRecord"
-        class="max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white p-5 pb-8 dark:bg-gray-800"
-      >
+    <var-popup
+      v-model:show="detailShow"
+      position="bottom"
+      :close-on-click-overlay="true"
+      :content-background-color="'var(--color-surface-container-low)'"
+    >
+      <div v-if="selectedRecord" class="max-h-[80vh] overflow-y-auto rounded-t-2xl p-5 pb-8">
         <div class="flex items-center justify-between">
-          <h3 class="text-base font-semibold text-gray-800 dark:text-gray-100">
+          <h3 class="text-base font-semibold">
             {{ iconOf(selectedRecord) }} {{ typeLabel(selectedRecord.type) }}记录
           </h3>
-          <span
-            v-if="selectedRecord.status === 'voided'"
-            class="rounded bg-red-50 px-2 py-0.5 text-xs text-red-500 dark:bg-red-950/50 dark:text-red-400"
-          >
+          <var-chip v-if="selectedRecord.status === 'voided'" type="danger" size="mini">
             已作废
-          </span>
+          </var-chip>
         </div>
 
-        <div
-          class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-800 dark:bg-gray-700/60 dark:text-gray-100"
-        >
-          {{ summarize(selectedRecord) }}
-        </div>
-        <div class="mt-3 space-y-1 text-xs text-gray-500 dark:text-gray-400">
+        <var-paper class="mt-3 p-3 text-sm" :elevation="false">{{
+          summarize(selectedRecord)
+        }}</var-paper>
+        <div class="mt-3 space-y-1 text-xs text-[var(--color-text-disabled)]">
           <p>时间：{{ fmtDateTime(selectedRecord.occurredAt) }}</p>
           <p>记录人：{{ selectedRecord.caregiverNickname ?? "未知" }}</p>
           <p v-if="selectedRecord.data.note">备注：{{ selectedRecord.data.note }}</p>
           <p>版本：v{{ selectedRecord.version }}</p>
         </div>
 
-        <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">
+        <div class="mt-4 text-xs text-[var(--color-text-disabled)]">
           历史版本（{{ versions.length }}）
         </div>
         <div class="mt-2 flex flex-wrap gap-2">
@@ -412,22 +381,16 @@ function fmtDateTime(iso: string): string {
           </var-chip>
         </div>
 
-        <div
-          v-if="selectedVersionIndex === -1"
-          class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-800 dark:bg-gray-700/60 dark:text-gray-100"
-        >
+        <var-paper v-if="selectedVersionIndex === -1" class="mt-3 p-3 text-sm" :elevation="false">
           {{ summarize(selectedRecord) }}
-        </div>
-        <div
-          v-else
-          class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-800 dark:bg-gray-700/60 dark:text-gray-100"
-        >
+        </var-paper>
+        <var-paper v-else class="mt-3 p-3 text-sm" :elevation="false">
           <p>{{ summarize(versions[selectedVersionIndex].snapshot) }}</p>
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <p class="mt-1 text-xs text-[var(--color-text-disabled)]">
             修改人：{{ versions[selectedVersionIndex].changedBy }} ·
             {{ fmtDateTime(versions[selectedVersionIndex].changedAt) }}
           </p>
-        </div>
+        </var-paper>
 
         <div class="mt-3 flex gap-2">
           <var-button type="primary" block @click="editRecord">编辑</var-button>

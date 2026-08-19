@@ -10,14 +10,7 @@ const title = computed(() => {
 </script>
 
 <template>
-  <button
-    type="button"
-    class="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-base dark:border-gray-600 dark:bg-gray-800"
-    :title="title"
-    :aria-label="title"
-    @click="cycleThemeMode"
-  >
-    <span v-if="isDark" aria-hidden="true">🌙</span>
-    <span v-else aria-hidden="true">☀️</span>
-  </button>
+  <var-button round text type="default" :title="title" :aria-label="title" @click="cycleThemeMode">
+    <var-icon :name="isDark ? 'weather-night' : 'white-balance-sunny'" />
+  </var-button>
 </template>
