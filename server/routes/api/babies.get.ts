@@ -4,8 +4,6 @@ import { listBabies } from "../../utils/babies";
 import { requireText } from "../../utils/validation";
 
 export default defineHandler(async (event) => {
-  const query = getQuery(event);
-  const householdId = requireText(query.householdId, "householdId");
-  const babies = await listBabies(householdId);
-  return { babies };
+  const householdId = requireText(getQuery(event).householdId, "householdId");
+  return { babies: await listBabies(householdId) };
 });

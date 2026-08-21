@@ -1,17 +1,15 @@
-import { createError, readBody } from "h3";
+import { readBody } from "h3";
 import { defineHandler } from "nitro";
-import { householdExists } from "../../utils/babies";
-import { addDictionaryItem, validateKind } from "../../utils/dictionary";
-import { requireText } from "../../utils/validation";
+import { addDictionaryItem } from "../../utils/config";
+import { asBody, requireText } from "../../utils/validation";
 
 export default defineHandler(async (event) => {
-  const body = (await readBody(event)) as Record<string, unknown>;
-  const householdId = requireText(body?.householdId, "householdId");
-  const kind = validateKind(body?.kind);
-  const label = requireText(body?.label, "选项名称");
-  if (!(await householdExists(householdId))) {
-    throw createError({ statusCode: 404, statusMessage: "家庭不存在" });
-  }
-  const item = await addDictionaryItem(householdId, kind, label);
+  const body = asBody(await readBody(event));
+  const item = await addDictionaryItem(requireText(body.householdId, "householdId"), {
+    kind: body.kind,
+    itemKey: body.itemKey,
+    label: body.label,
+    sortOrder: body.sortOrder,
+  });
   return { item };
 });

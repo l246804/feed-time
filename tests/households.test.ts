@@ -1,0 +1,75 @@
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { ensureBuild } from "./helpers/build";
+import { getJson, postJson } from "./helpers/http";
+import { makeTempDir, spawnProdServer, stopServer, type TestServer } from "./helpers/server";
+
+let testServer: TestServer;
+
+beforeAll(async () => {
+  ensureBuild();
+  testServer = await spawnProdServer(makeTempDir());
+});
+
+afterAll(async () => {
+  await stopServer(testServer.server);
+});
+
+describe("家庭、宝宝与服务端配置", () => {
+  it("创建家庭时返回照护者、邀请码、宝宝上下文配置和有序字典", async () => {
+    const created = await postJson(testServer.base, "/api/households", {
+      name: "团团家",
+      nickname: "妈妈",
+    });
+
+    expect(created.status).toBe(200);
+    expect(created.data.household.inviteCode).toMatch(/^[A-Z2-9]{6}$/);
+    expect(created.data.caregiver.nickname).toBe("妈妈");
+    expect(created.data.config.mlStep).toBe(5);
+    expect(created.data.config.groupWindowMinutes).toBe(5);
+    expect(created.data.config.dictionaries.diaper_amount[1].isDefault).toBe(true);
+    expect(created.data.config.dictionaries.diaper_amount[0].sortOrder).toBeLessThan(
+      created.data.config.dictionaries.diaper_amount[1].sortOrder,
+    );
+  });
+
+  it("宝宝只属于自己的家庭，加入家庭后可以获得照护者身份", async () => {
+    const first = await postJson(testServer.base, "/api/households", {
+      name: "甲家庭",
+      nickname: "甲",
+    });
+    const second = await postJson(testServer.base, "/api/households", {
+      name: "乙家庭",
+      nickname: "乙",
+    });
+    const baby = await postJson(testServer.base, "/api/babies", {
+      householdId: first.data.household.id,
+      name: "宝宝甲",
+    });
+    const firstBabies = await getJson(
+      testServer.base,
+      `/api/babies?householdId=${first.data.household.id}`,
+    );
+    const secondBabies = await getJson(
+      testServer.base,
+      `/api/babies?householdId=${second.data.household.id}`,
+    );
+    const joined = await postJson(testServer.base, "/api/households/join", {
+      code: first.data.household.inviteCode,
+      nickname: "爸爸",
+    });
+
+    expect(baby.status).toBe(200);
+    expect(firstBabies.data.babies.map((item: { id: string }) => item.id)).toContain(
+      baby.data.baby.id,
+    );
+    expect(secondBabies.data.babies).toHaveLength(0);
+    expect(joined.status).toBe(200);
+    expect(joined.data.household.id).toBe(first.data.household.id);
+    expect(joined.data.caregiver.nickname).toBe("爸爸");
+  });
+
+  it("不存在的家庭不能读取或创建配置", async () => {
+    const response = await fetch(`${testServer.base}/api/config?householdId=missing`);
+    expect(response.status).toBe(404);
+  });
+});

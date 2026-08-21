@@ -9,14 +9,15 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe("React 应用壳", () => {
-  it("展示紧凑顶栏、欢迎内容和功能入口", () => {
+describe("React 应用引导", () => {
+  it("展示紧凑顶栏和家庭引导", () => {
     render(<App />);
 
     expect(screen.getByRole("link", { name: "喂养时光首页" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "准备好记录今天了吗？" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "新增记录" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "打开设置" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "开始使用喂养时光" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "创建家庭" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "加入家庭" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "创建并开始" })).toBeTruthy();
   });
 
   it("可以切换并保存深色模式", () => {

@@ -1,10 +1,30 @@
-export interface BabyOption {
-  id: string;
-  name: string;
+import type {
+  Baby,
+  HouseholdConfig,
+  RecordData,
+  RecordItem,
+  RecordStatus,
+  RecordType,
+  RecordVersion,
+  Session,
+  StatsResult,
+} from "./types/app";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly data: unknown;
+
+  constructor(message: string, status: number, data?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
 }
 
 interface ApiErrorBody {
   statusMessage?: string;
+  message?: string;
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -12,12 +32,34 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body !== undefined && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
-  const res = await fetch(path, { ...init, headers });
-  const data = (await res.json()) as T & ApiErrorBody;
-  if (!res.ok) {
-    throw new Error(String(data.statusMessage ?? `HTTP ${res.status}`));
+  const response = await fetch(path, { ...init, headers });
+  const text = await response.text();
+  let data: unknown = undefined;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
   }
-  return data;
+  if (!response.ok) {
+    const error = data as ApiErrorBody | undefined;
+    throw new ApiError(
+      error?.statusMessage ?? error?.message ?? `请求失败（${response.status}）`,
+      response.status,
+      data,
+    );
+  }
+  return data as T;
+}
+
+function query(params: Record<string, string | number | boolean | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) search.set(key, String(value));
+  }
+  const result = search.toString();
+  return result ? `?${result}` : "";
 }
 
 export function getJson<T>(path: string): Promise<T> {
@@ -27,11 +69,175 @@ export function getJson<T>(path: string): Promise<T> {
 export function sendJson<T>(path: string, body: unknown, method = "POST"): Promise<T> {
   return request<T>(path, {
     method,
-    ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
+    body: JSON.stringify(body),
   });
 }
 
-export async function fetchBabies(householdId: string): Promise<BabyOption[]> {
-  const data = await getJson<{ babies: BabyOption[] }>(`/api/babies?householdId=${householdId}`);
+export async function createHousehold(
+  name: string,
+  nickname: string,
+): Promise<{
+  household: { id: string; name: string; inviteCode: string };
+  caregiver: { id: string; nickname: string };
+  config: HouseholdConfig;
+}> {
+  return sendJson("/api/households", { name, nickname });
+}
+
+export async function joinHousehold(
+  code: string,
+  nickname: string,
+): Promise<{
+  household: { id: string; name: string };
+  caregiver: { id: string; nickname: string };
+  config: HouseholdConfig;
+}> {
+  return sendJson("/api/households/join", { code, nickname });
+}
+
+export async function fetchBabies(householdId: string): Promise<Baby[]> {
+  const data = await getJson<{ babies: Baby[] }>(`/api/babies${query({ householdId })}`);
   return data.babies;
+}
+
+export async function createBaby(householdId: string, name: string): Promise<Baby> {
+  const data = await sendJson<{ baby: Baby }>("/api/babies", { householdId, name });
+  return data.baby;
+}
+
+export async function fetchConfig(householdId: string): Promise<HouseholdConfig> {
+  const data = await getJson<{ config: HouseholdConfig }>(`/api/config${query({ householdId })}`);
+  return data.config;
+}
+
+export async function updateConfig(
+  householdId: string,
+  input: { mlStep?: number; groupWindowMinutes?: number },
+): Promise<HouseholdConfig> {
+  const data = await sendJson<{ config: HouseholdConfig }>(
+    "/api/config",
+    { householdId, ...input },
+    "PUT",
+  );
+  return data.config;
+}
+
+export async function fetchRecords(
+  householdId: string,
+  babyId: string,
+  includeVoided = true,
+): Promise<RecordItem[]> {
+  const data = await getJson<{ records: RecordItem[] }>(
+    `/api/records${query({ householdId, babyId, includeVoided })}`,
+  );
+  return data.records;
+}
+
+export async function createRecord(input: {
+  householdId: string;
+  babyId: string;
+  caregiverId: string;
+  type: RecordType;
+  occurredAt: string;
+  data: RecordData;
+}): Promise<RecordItem> {
+  const data = await sendJson<{ record: RecordItem }>("/api/records", input);
+  return data.record;
+}
+
+export async function updateRecord(input: {
+  id: string;
+  householdId: string;
+  caregiverId: string;
+  expectedVersion: number;
+  occurredAt: string;
+  data: RecordData;
+}): Promise<RecordItem> {
+  const data = await sendJson<{ record: RecordItem }>(`/api/records/${input.id}`, input, "PATCH");
+  return data.record;
+}
+
+export async function fetchRecordVersions(
+  id: string,
+  householdId: string,
+): Promise<RecordVersion[]> {
+  const data = await getJson<{ versions: RecordVersion[] }>(
+    `/api/records/${id}/versions${query({ householdId })}`,
+  );
+  return data.versions;
+}
+
+export async function setRecordStatus(input: {
+  id: string;
+  householdId: string;
+  status: RecordStatus;
+  expectedVersion: number;
+}): Promise<RecordItem> {
+  const data = await sendJson<{ record: RecordItem }>(`/api/records/${input.id}/void`, input);
+  return data.record;
+}
+
+export async function fetchStats(
+  householdId: string,
+  babyId: string,
+  granularity: "day" | "week",
+): Promise<StatsResult> {
+  return getJson<StatsResult>(`/api/stats${query({ householdId, babyId, granularity })}`);
+}
+
+export async function addDictionaryItem(
+  householdId: string,
+  input: { kind: string; label: string; itemKey?: string; sortOrder?: number },
+): Promise<HouseholdConfig> {
+  await sendJson("/api/dictionary", { householdId, ...input });
+  return fetchConfig(householdId);
+}
+
+export async function updateDictionaryItem(
+  householdId: string,
+  id: string,
+  input: Record<string, unknown>,
+): Promise<HouseholdConfig> {
+  await sendJson(`/api/dictionary/${id}`, { householdId, ...input }, "PATCH");
+  return fetchConfig(householdId);
+}
+
+export async function deleteDictionaryItem(
+  householdId: string,
+  id: string,
+): Promise<HouseholdConfig> {
+  await sendJson(
+    `/api/dictionary/${id}?householdId=${encodeURIComponent(householdId)}`,
+    undefined,
+    "DELETE",
+  );
+  return fetchConfig(householdId);
+}
+
+export function saveSession(session: Session): void {
+  window.localStorage.setItem("feedtime.session", JSON.stringify(session));
+}
+
+export function loadSession(): Session | null {
+  const value = window.localStorage.getItem("feedtime.session");
+  if (!value) return null;
+  try {
+    return JSON.parse(value) as Session;
+  } catch {
+    window.localStorage.removeItem("feedtime.session");
+    return null;
+  }
+}
+
+export function clearSession(): void {
+  window.localStorage.removeItem("feedtime.session");
+  window.localStorage.removeItem("feedtime.baby");
+}
+
+export function loadBabyId(): string | null {
+  return window.localStorage.getItem("feedtime.baby");
+}
+
+export function saveBabyId(id: string): void {
+  window.localStorage.setItem("feedtime.baby", id);
 }

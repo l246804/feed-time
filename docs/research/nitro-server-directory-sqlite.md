@@ -5,7 +5,7 @@
 
 ## 结论先行
 
-1. `server/` 不是 Nitro 自动扫描的唯一“魔法目录”；它是通过 `serverDir` 配置指定的扫描根。若配置 `serverDir: "./server"`，文件通常放在 `server/routes/`、`server/api/`、`server/middleware/` 和 `server/plugins/`。本仓库当前配置的是 `serverDir: "./"`，所以现有 `routes/`、`utils/` 等目录位于仓库根部是符合配置的。
+1. `server/` 不是 Nitro 自动扫描的唯一“魔法目录”；它是通过 `serverDir` 配置指定的扫描根。本仓库已配置 `serverDir: "./server"`，路由和服务端工具统一位于根目录 `server/` 下。
 2. Nitro 负责文件系统发现和编译路由，H3 负责运行时的事件处理器、路由匹配和响应。一个路由文件导出一个默认 H3 handler；文件名决定 URL、HTTP 方法、动态参数和环境。
 3. Nitro 原生提供两条前端静态服务路径：`public/` 文件直接公开；根部 `index.html` 可作为未匹配请求的 renderer，从而支持 SPA fallback。生产构建会把公开资源复制到 `.output/public/`。
 4. Nitro 的 SQL 层目前仍是 experimental。启用 `experimental.database` 后，默认连接是 SQLite，Nitro 文档给出的默认运行时文件是 `.data/db.sqlite`；通过 `useDatabase()` 获取连接，用 `db.sql`、`db.exec` 和 `db.prepare` 执行 SQL。
@@ -18,22 +18,22 @@
 
 ```ts
 nitro({
-  serverDir: "./",
+  serverDir: "./server",
   experimental: { database: true },
   database: {
     default: {
       connector: "sqlite",
-      options: {},
+      options: { name: "feed-time" },
     },
   },
 });
 ```
 
-这是仓库现状的记录，不是对应用代码的修改。按 Nitro 的官方配置语义，`serverDir` 是“扫描 routes、middleware、plugins 等内容的 server directory”；因此当前 `serverDir: "./"` 使仓库根部的 `routes/` 成为扫描目录。若将来改为 `serverDir: "./server"`，应把这些扫描目录整体放到 `server/` 下，或显式配置额外扫描目录；不能只创建一个空的 `server/` 就期待现有根部路由自动搬过去。[Nitro Routing：配置参考](https://nitro.build/docs/routing)、[Nitro 官方 Vite 集成示例](https://nitro.build/)
+按 Nitro 的官方配置语义，`serverDir` 是扫描 routes、middleware、plugins 等内容的 server directory；当前配置会直接扫描 `server/routes/` 和 `server/utils/`。[Nitro Routing：配置参考](https://nitro.build/docs/routing)、[Nitro 官方 Vite 集成示例](https://nitro.build/)
 
 仓库的 `docs/deployment.md` 目前允许 `^20.19.0 || >=22.12.0`。这与当前 `connector: "sqlite"` 的官方实现存在交集之外的分支：db0 的 `node-sqlite` 要求 Node.js ≥22.5，故 Node 20.19 只能满足 Nitro 的一般运行时约束，不能满足此 SQLite connector 的运行时约束。[仓库部署说明](../../docs/deployment.md)、[db0 SQLite connector](https://db0.unjs.io/connectors/sqlite)
 
-仓库当前 `utils/db.ts` 还包含一个面向早期开发库的 `migrateSchema` helper。本研究不编辑它；如果产品决策是“新库、不兼容旧库、不做 legacy migration”，该 helper 的去留属于后续实现决策，而不是 Nitro 或 SQLite 自动提供的能力。[当前数据库 helper](../../utils/db.ts)
+仓库当前 `server/utils/db.ts` 只负责规范化 schema 的初始化和版本门闩；本次重构不读取或迁移旧数据库文件，后续结构变化再增加显式 migration。[当前数据库 helper](../../server/utils/db.ts)
 
 ## 2. `server/` 目录约定与 handler discovery
 
@@ -70,7 +70,7 @@ Nitro 文档明确展示了 `routes/api/test.ts -> /api/test`、`.get.ts`/`.post
 
 H3 本身并不扫描文件系统。H3 的原生模型是 `new H3()` 后用 `app.on`、`app.get`、`app.post` 或 `app.all` 程序化注册路由；Nitro 把文件名扫描结果注册到 H3。这个边界解释了为什么路由文件只需要满足 H3 handler 契约，而不需要在每个文件中手写 `app.get(...)`。[H3 Event Handlers](https://h3.dev/guide/basics/handler)、[H3 Routing](https://h3.dev/guide/basics/routing)、[H3 API：H3 class](https://h3.dev/guide/api/h3)
 
-`utils/` 不是 Nitro route scanner 的 handler 目录；它可以作为普通模块目录被 route 或其他 server 模块 import。当前 scanner 明确扫描的是 middleware、`apiDir`、`routesDir`，另外单独扫描 plugins/tasks/modules，并没有把任意 `utils/` 文件变成 HTTP route。[Nitro 官方 route scanner](https://github.com/nitrojs/nitro/blob/main/src/scan.ts#L613-L754)
+`server/utils/` 不是 Nitro route scanner 的 handler 目录；它作为普通模块目录被 `server/routes/` 中的 handler 导入。当前 scanner 明确扫描的是 middleware、`apiDir`、`routesDir`，另外单独扫描 plugins/tasks/modules，并没有把任意 utils 文件变成 HTTP route。[Nitro 官方 route scanner](https://github.com/nitrojs/nitro/blob/main/src/scan.ts#L613-L754)
 
 ## 3. 静态前端托管和请求顺序
 
@@ -82,7 +82,7 @@ Nitro 会自动服务根部 `public/` 中的文件，例如 `public/favicon.svg`
 
 ### 3.2 `index.html` renderer 和 SPA fallback
 
-Nitro 默认会在项目 source dir 查找 `index.html`。找到后，它可以作为未匹配 API/route 的 renderer：例如 `/api/health` 由 API route 处理，而 `/`、`/settings` 等没有服务端具体 route 的路径返回前端 shell。没有模板语法时可以按静态 HTML 处理；生产环境静态模板会内联到 server bundle。这个机制适合本仓库的 Vue SPA 和 client-side router。[Nitro Renderer](https://nitro.build/docs/renderer)
+Nitro 默认会在项目 source dir 查找 `index.html`。找到后，它可以作为未匹配 API/route 的 renderer：例如 `/api/health` 由 API route 处理，而 `/` 等没有服务端具体 route 的路径返回 React 前端 shell。没有模板语法时可以按静态 HTML 处理；生产环境静态模板会内联到 server bundle。[Nitro Renderer](https://nitro.build/docs/renderer)
 
 请求生命周期的核心顺序是：`request` hook → 静态资源 → route rules → 全局 middleware → routed middleware → 具体 routes → 未匹配时的 server entry → renderer。静态资源命中会提前结束；具体 API route 优先于 catch-all server entry，renderer 负责剩下的前端页面请求。[Nitro Lifecycle](https://nitro.build/docs/lifecycle)、[Nitro Server Entry](https://nitro.build/docs/server-entry)
 
@@ -100,7 +100,7 @@ export default defineConfig({
   database: {
     default: {
       connector: "sqlite",
-      options: {},
+      options: { name: "feed-time" },
     },
   },
 });

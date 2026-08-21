@@ -11,11 +11,11 @@
 1. React 的官方 Vite 集成点是 `@vitejs/plugin-react`。Vite+ 沿用标准 Vite 配置和插件 API，没有另一套 React 适配器；在 Vite+ 配置中把 `defineConfig` 从 `vite` 改为 `vite-plus`，保留 `plugins: [react()]` 即可。这是根据 Vite+“使用标准 Vite 配置”、Vite 官方 React 插件说明及 Vite+ 明确支持 React 框架生态得出的集成结论。[Vite+ 配置](https://viteplus.dev/config/)、[Vite 官方插件列表](https://vite.dev/plugins/)、[Vite+ Why Vite+](https://viteplus.dev/guide/why)
 2. Vite+ 的单一配置入口是 `vite.config.ts`：标准的 `plugins`、`server`、`build`、`preview` 保持在顶层，Vite+ 的 `lint`、`fmt`、`check`、`test`、`staged` 等能力也放在同一文件。`vp dev`、`vp build`、`vp preview` 使用 Vite 配置，`vp test` 使用其中的 `test` 块。[Vite+ 配置参考](https://viteplus.dev/config/)、[Vite+ Build Config](https://viteplus.dev/config/build)、[Vite+ Test Config](https://viteplus.dev/config/test)
 3. 对普通 Node 模式测试，Vite+ `0.2.9` 已提供 Vitest；迁移后应把测试导入改为 `vite-plus/test`，并按 Vite+ 当前捆绑版本锁定 `vitest` override，避免出现两份 Vitest 内部状态。浏览器模式的 Playwright/WebdriverIO provider 仍是按需依赖。[Vite+ Migration Rules](https://viteplus.dev/guide/migrate-rules)、[Vite+ Migrate](https://viteplus.dev/guide/migrate)
-4. 本仓库目前是 Vue 应用，不是 React 应用；本研究只写文档，未添加 React 依赖，也未修改配置、锁文件、应用代码或 issue。当前 Vite+ 依赖基线和测试导入已作为对照记录，见[仓库现状](#仓库现状只读审计)。
+4. 本仓库已完成 React 重构：React 依赖、`@vitejs/plugin-react`、Base UI、UnoCSS 和对应测试已接入；本文件保留官方版本基线和升级注意事项。
 
-## 仓库现状（只读审计）
+## 仓库现状
 
-- [package.json](../../package.json) 当前运行时依赖是 `vue`、`vue-router` 等，开发依赖包含 `@vitejs/plugin-vue`、`vite-plus`、`vite` catalog 别名和 `vitest`；没有 React 依赖。
+- [package.json](../../package.json) 当前运行时依赖包含 React、React DOM、Base UI、Nitro 和 H3；开发依赖包含 React Vite 插件、UnoCSS、DOM 测试环境和 Vite+ 工具链。
 - [vite.config.ts](../../vite.config.ts) 已从 `vite-plus` 导入 `defineConfig`，同时使用标准 Vite 插件和 Vite+ 的 `test`、`lint`、`fmt`、`staged` 配置。
 - [pnpm-workspace.yaml](../../pnpm-workspace.yaml) 将 `vite` catalog 指向 `npm:@voidzero-dev/vite-plus-core@0.2.9`，并将 `vite` override 指向该 catalog；[package.json](../../package.json) 通过 `devEngines.packageManager` 声明 pnpm `11.22.0`。
 - 本地只读命令 `vp toolchain --json` 报告：`vite-plus 0.2.9`、Vite `8.2.1`、Rolldown `1.2.3`、Vitest `4.1.10`、Oxfmt `0.62.0`、Oxlint `1.77.0`、tsdown `0.22.14`。Vite+ `0.2.9` 的官方 package metadata 也声明了 Vite/Rolldown/tsdown 的捆绑版本；[Vite+ CLI package.json](https://raw.githubusercontent.com/voidzero-dev/vite-plus/v0.2.9/packages/cli/package.json)、[Vite+ core package.json](https://raw.githubusercontent.com/voidzero-dev/vite-plus/v0.2.9/packages/core/package.json)
@@ -65,7 +65,7 @@ Vite+ 推荐把测试配置放在 `vite.config.ts` 的 `test` 块，不推荐再
 
 ## 依赖基线与动作含义
 
-以下是“目标 React + Vite+ 项目”的基线，不是对当前 Vue 项目的直接改动。
+以下是当前 React + Vite+ 项目的依赖基线。
 
 | 角色                  | 官方参考基线（截至本次调查）                                                                                          | 依赖动作与边界                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -82,8 +82,8 @@ Vite+ 推荐把测试配置放在 `vite.config.ts` 的 `test` 块，不推荐再
 ### 当前仓库的直接对照
 
 - 当前已存在的 `vite-plus` 和 `vite` alias 与官方 Vite+ 方向一致；不应在本票据中改写它们。
-- 当前 `vitest` 是 `^4.1.10` 直接依赖，但 [pnpm-workspace.yaml](../../pnpm-workspace.yaml) 没有对应的精确 `vitest` override。仓库测试已经使用 `vite-plus/test`，因此若未来做 Vite+ 依赖收敛，可把“确认所有 upstream import/peer 需求后移除直接 `vitest`，并补齐官方要求的精确 pin”作为单独变更；本研究不执行该变更。[Vite+ Migration Rules](https://viteplus.dev/guide/migrate-rules)
-- 当前 `@vitejs/plugin-vue`、Vue 运行时和 Vue 相关插件属于现有应用的运行链。只有完成应用代码、入口和 Vite 插件迁移后，才可评估移除；React 基线本身不授权删除这些依赖。
+- 当前 `vitest` 仍作为直接开发依赖保留，用于满足 Vite+ 测试运行时的 peer/工具链解析；仓库测试统一从 `vite-plus/test` 导入，后续升级时继续检查是否可以安全收敛。[Vite+ Migration Rules](https://viteplus.dev/guide/migrate-rules)
+- Vue 运行时、Vue Router、Varlet、ECharts 及 Vue 插件已从运行链清理；当前客户端只保留 React、Base UI、UnoCSS 和必要的 Vite+ 依赖。
 
 ## 运行时要求
 
@@ -105,8 +105,8 @@ Vite+ 的 `vp install`、`vp add`、`vp remove`、`vp update` 会委托当前 wo
 
 ## 升级、添加和移除的安全顺序
 
-1. **新增 React 基线**：在计划中的 React 应用包中加入 `react`、`react-dom`；TSX 再加入 `@types/react`、`@types/react-dom`、`typescript`；Vite+ 配置层加入 `@vitejs/plugin-react`。不要因为 Vite+ 已存在就重复加入旧版 `vite`/`vitest` 工具链。
-2. **采用 Vite+**：先确认 Vite 8+、Vitest 4.1+，再运行 `vp migrate` 或按官方手册手动迁移。迁移会改依赖、配置、脚本、导入和 lockfile；本次研究没有运行它。[Vite+ Migrate](https://viteplus.dev/guide/migrate)
+1. **React 基线**：保持 `react`、`react-dom`、`@types/react`、`@types/react-dom` 和 `@vitejs/plugin-react` 同一官方兼容线，不额外引入第二套 React 编译器。
+2. **Vite+**：项目已经完成 Vite+ 配置和依赖迁移；后续升级应重新核对 Vite、Vitest、React 插件与 Nitro 的官方兼容性。[Vite+ Migrate](https://viteplus.dev/guide/migrate)
 3. **清理导入后再移除**：确认配置文件只从 `vite-plus` 获取 Vite+ API，普通测试从 `vite-plus/test` 获取测试 API，然后才移除不再需要的直接 `vitest`、`@vitest/browser`、`@vitest/browser-preview` 或旧的 Vite+ test package。不要移除 peer resolution 所需的 `vite` alias。[Vite+ Migration Rules](https://viteplus.dev/guide/migrate-rules)
 4. **特殊测试依赖按需保留**：DOM 测试保留 `jsdom`/`happy-dom`；浏览器测试保留对应 provider 和框架；有非可选 Vitest peer 或仍保留 upstream module identity 的工具时，直接 `vitest` 不能盲删。[Vitest Test Environment](https://vitest.dev/guide/environment)、[Vite+ Migration Rules](https://viteplus.dev/guide/migrate-rules#when-vitest-is-directly-required)
 5. **升级 Vite+**：用 `vp migrate` 更新本地 `vite-plus`、`vite` core alias 和 `vitest` pin；用 `vp toolchain vitest` 读取新的精确 Vitest 版本。不要只升级 `vite-plus` 而留下旧 Vitest pin，否则可能出现两套 mocks、`expect` 和 runner state。[Vite+ Upgrading Vite+](https://viteplus.dev/guide/upgrade)

@@ -1,63 +1,105 @@
 import { randomUUID } from "node:crypto";
 import { createError } from "h3";
-import { ensureSchema, getDb } from "./db";
+import { ensureSchema, getDb, withTransaction } from "./db";
+import { householdExists } from "./households";
+import { throwNotFound } from "./validation";
 
-export interface BabyRow {
+export interface BabySummary {
   id: string;
+  name: string;
+  createdAt: string;
+}
+
+interface BabyRow {
+  id: string;
+  household_id: string;
   name: string;
   created_at: string;
 }
 
-export async function listBabies(householdId: string): Promise<BabyRow[]> {
-  await ensureSchema();
-  const db = getDb();
-  const { rows = [] } = await db.sql`
-    SELECT id, name, created_at FROM baby
-    WHERE household_id = ${householdId}
-    ORDER BY created_at ASC
-  `;
-  return rows as unknown as BabyRow[];
+function rowsOf<T>(result: unknown): T[] {
+  const rows = (result as { rows?: T[] } | undefined)?.rows;
+  return Array.isArray(rows) ? rows : [];
 }
 
-export async function householdExists(householdId: string): Promise<boolean> {
-  await ensureSchema();
-  const db = getDb();
-  const { rows = [] } =
-    await db.sql`SELECT 1 AS hit FROM household WHERE id = ${householdId} LIMIT 1`;
-  return rows.length > 0;
+function toBaby(row: BabyRow): BabySummary {
+  return { id: row.id, name: row.name, createdAt: row.created_at };
 }
 
-export async function babyExists(babyId: string): Promise<boolean> {
+export async function listBabies(householdId: string): Promise<BabySummary[]> {
   await ensureSchema();
-  const db = getDb();
-  const { rows = [] } = await db.sql`SELECT 1 AS hit FROM baby WHERE id = ${babyId} LIMIT 1`;
-  return rows.length > 0;
+  return rowsOf<BabyRow>(
+    await getDb().sql`
+    SELECT id, household_id, name, created_at
+    FROM baby WHERE household_id = ${householdId}
+    ORDER BY created_at ASC, id ASC
+  `,
+  ).map(toBaby);
 }
 
-export async function createBaby(
+export async function getBaby(babyId: string): Promise<BabyRow> {
+  await ensureSchema();
+  const baby = rowsOf<BabyRow>(
+    await getDb().sql`
+    SELECT id, household_id, name, created_at
+    FROM baby WHERE id = ${babyId} LIMIT 1
+  `,
+  )[0];
+  if (!baby) throwNotFound("宝宝不存在");
+  return baby;
+}
+
+export async function babyBelongsToHousehold(
+  babyId: string,
   householdId: string,
-  name: string,
-): Promise<{ id: string; name: string }> {
+): Promise<boolean> {
   await ensureSchema();
-  const db = getDb();
-  const id = randomUUID();
-  await db.sql`INSERT INTO baby (id, household_id, name, created_at) VALUES (${id}, ${householdId}, ${name}, ${new Date().toISOString()})`;
-  return { id, name };
+  return (
+    rowsOf<{ hit: number }>(
+      await getDb().sql`
+      SELECT 1 AS hit FROM baby
+      WHERE id = ${babyId} AND household_id = ${householdId} LIMIT 1
+    `,
+    ).length > 0
+  );
 }
 
-/**
- * 删除宝宝。已有记录的宝宝拒绝删除（保留历史，符合 ADR 0002 语义），
- * 仅允许删除误建的空宝宝。
- */
-export async function deleteBaby(babyId: string): Promise<void> {
-  await ensureSchema();
-  const db = getDb();
-  if (!(await babyExists(babyId))) {
+export async function householdOwnsBaby(householdId: string, babyId: string): Promise<BabyRow> {
+  const baby = await getBaby(babyId);
+  if (baby.household_id !== householdId) {
     throw createError({ statusCode: 404, statusMessage: "宝宝不存在" });
   }
-  const { rows = [] } = await db.sql`SELECT 1 AS hit FROM record WHERE baby_id = ${babyId} LIMIT 1`;
-  if (rows.length > 0) {
-    throw createError({ statusCode: 409, statusMessage: "该宝宝已有记录，不能删除" });
-  }
-  await db.sql`DELETE FROM baby WHERE id = ${babyId}`;
+  return baby;
+}
+
+export async function createBaby(householdId: string, name: string): Promise<BabySummary> {
+  await ensureSchema();
+  if (!(await householdExists(householdId))) throwNotFound("家庭不存在");
+  const baby: BabyRow = {
+    id: randomUUID(),
+    household_id: householdId,
+    name,
+    created_at: new Date().toISOString(),
+  };
+  await getDb().sql`
+    INSERT INTO baby (id, household_id, name, created_at)
+    VALUES (${baby.id}, ${baby.household_id}, ${baby.name}, ${baby.created_at})
+  `;
+  return toBaby(baby);
+}
+
+export async function deleteBaby(householdId: string, babyId: string): Promise<void> {
+  await householdOwnsBaby(householdId, babyId);
+  const hasRecords =
+    rowsOf<{ hit: number }>(
+      await getDb().sql`
+    SELECT 1 AS hit FROM record WHERE baby_id = ${babyId} LIMIT 1
+  `,
+    ).length > 0;
+  if (hasRecords) throw createError({ statusCode: 409, statusMessage: "该宝宝已有记录，不能删除" });
+  await withTransaction((db) =>
+    db.sql`
+    DELETE FROM baby WHERE id = ${babyId} AND household_id = ${householdId}
+  `.then(() => undefined),
+  );
 }

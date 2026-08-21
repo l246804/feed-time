@@ -1,10 +1,12 @@
-import { getRouterParam } from "h3";
+import { createError, getQuery, getRouterParam } from "h3";
 import { defineHandler } from "nitro";
 import { getRecordVersions } from "../../../../utils/records";
 import { requireText } from "../../../../utils/validation";
 
 export default defineHandler(async (event) => {
-  const id = requireText(getRouterParam(event, "id"), "id");
-  const versions = await getRecordVersions(id);
-  return { versions };
+  const id = getRouterParam(event, "id");
+  if (!id) throw createError({ statusCode: 400, statusMessage: "记录标识缺失" });
+  return {
+    versions: await getRecordVersions(id, requireText(getQuery(event).householdId, "householdId")),
+  };
 });

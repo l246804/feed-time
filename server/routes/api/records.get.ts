@@ -1,20 +1,25 @@
 import { createError, getQuery } from "h3";
 import { defineHandler } from "nitro";
-import { babyExists } from "../../utils/babies";
-import { listRecords, validateRecordType } from "../../utils/records";
-import { requireIsoTime, requireText } from "../../utils/validation";
+import { listRecords, parseRecordQueryTime, validateRecordType } from "../../utils/records";
+import { requireText } from "../../utils/validation";
+
+function includeVoidedValue(value: unknown): boolean {
+  if (value === undefined || value === "" || value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  throw createError({ statusCode: 400, statusMessage: "作废记录筛选值无效" });
+}
 
 export default defineHandler(async (event) => {
   const query = getQuery(event);
-  const babyId = requireText(query.babyId, "babyId");
-  if (!(await babyExists(babyId))) {
-    throw createError({ statusCode: 404, statusMessage: "宝宝不存在" });
-  }
-  const from =
-    typeof query.from === "string" && query.from ? requireIsoTime(query.from) : undefined;
-  const to = typeof query.to === "string" && query.to ? requireIsoTime(query.to) : undefined;
-  const type =
-    typeof query.type === "string" && query.type ? validateRecordType(query.type) : undefined;
-  const records = await listRecords({ babyId, from, to, type });
-  return { records };
+  const type = query.type ? validateRecordType(query.type) : undefined;
+  return {
+    records: await listRecords({
+      householdId: requireText(query.householdId, "householdId"),
+      babyId: requireText(query.babyId, "babyId"),
+      from: parseRecordQueryTime(query.from, "开始时间"),
+      to: parseRecordQueryTime(query.to, "结束时间"),
+      type,
+      includeVoided: includeVoidedValue(query.includeVoided ?? query.showVoided),
+    }),
+  };
 });

@@ -1,87 +1,172 @@
 import { randomUUID } from "node:crypto";
-import { ensureSchema, getDb } from "./db";
+import { createError } from "h3";
+import { seedHouseholdConfig } from "./config";
+import { ensureSchema, getDb, withTransaction } from "./db";
+import { throwNotFound } from "./validation";
 
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 function randomInviteCode(): string {
   let code = "";
-  for (let i = 0; i < 6; i += 1) {
+  for (let index = 0; index < 6; index += 1) {
     code += INVITE_ALPHABET[Math.floor(Math.random() * INVITE_ALPHABET.length)];
   }
   return code;
 }
 
-export interface CreatedHousehold {
-  householdId: string;
-  householdName: string;
-  inviteCode: string;
-  caregiverId: string;
+export interface HouseholdSummary {
+  id: string;
+  name: string;
+  inviteCode?: string;
 }
 
-export async function createHousehold(
-  name: string,
-  nickname: string,
-  deviceKey?: string,
-): Promise<CreatedHousehold> {
+export interface CaregiverSummary {
+  id: string;
+  nickname: string;
+}
+
+export interface CreatedHousehold {
+  household: HouseholdSummary & { inviteCode: string };
+  caregiver: CaregiverSummary;
+}
+
+export interface JoinedHousehold {
+  household: HouseholdSummary;
+  caregiver: CaregiverSummary;
+}
+
+interface HouseholdRow {
+  id: string;
+  name: string;
+}
+
+interface CaregiverRow {
+  id: string;
+  nickname: string;
+  household_id: string;
+}
+
+function rowsOf<T>(result: unknown): T[] {
+  const rows = (result as { rows?: T[] } | undefined)?.rows;
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function createHousehold(name: string, nickname: string): Promise<CreatedHousehold> {
   await ensureSchema();
-  const db = getDb();
   const householdId = randomUUID();
   const caregiverId = randomUUID();
   const now = new Date().toISOString();
   let inviteCode = "";
-  let inserted = false;
-  for (let attempt = 0; attempt < 10 && !inserted; attempt += 1) {
-    inviteCode = randomInviteCode();
-    try {
-      await db.sql`INSERT INTO household (id, name, invite_code, created_at) VALUES (${householdId}, ${name}, ${inviteCode}, ${now})`;
-      inserted = true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes("UNIQUE")) throw error;
+
+  await withTransaction(async (db) => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const candidate = randomInviteCode();
+      try {
+        await db.sql`
+          INSERT INTO household (id, name, invite_code, created_at)
+          VALUES (${householdId}, ${name}, ${candidate}, ${now})
+        `;
+        inviteCode = candidate;
+        break;
+      } catch (error) {
+        if (!String(error).includes("UNIQUE")) throw error;
+      }
     }
-  }
-  if (!inserted) {
-    throw new Error("无法生成唯一的邀请码");
-  }
-  if (!inviteCode) {
-    throw new Error("无法生成唯一的邀请码");
-  }
-  await db.sql`
-    INSERT INTO caregiver (id, household_id, nickname, device_key, created_at)
-    VALUES (${caregiverId}, ${householdId}, ${nickname}, ${deviceKey ?? null}, ${now})
-  `;
-  return { householdId, householdName: name, inviteCode, caregiverId };
+    if (!inviteCode) throw new Error("无法生成唯一的邀请码");
+    await db.sql`
+      INSERT INTO caregiver (id, household_id, nickname, created_at)
+      VALUES (${caregiverId}, ${householdId}, ${nickname}, ${now})
+    `;
+    await seedHouseholdConfig(db, householdId, now);
+  });
+
+  return {
+    household: { id: householdId, name, inviteCode },
+    caregiver: { id: caregiverId, nickname },
+  };
 }
 
-export interface JoinedHousehold {
-  householdId: string;
-  householdName: string;
-  caregiverId: string;
-}
-
-export async function joinHousehold(
-  code: string,
-  nickname: string,
-  deviceKey?: string,
-): Promise<JoinedHousehold | null> {
+export async function joinHousehold(code: string, nickname: string): Promise<JoinedHousehold> {
   await ensureSchema();
-  const db = getDb();
-  const { rows = [] } =
-    await db.sql`SELECT id, name FROM household WHERE invite_code = ${code} LIMIT 1`;
-  if (rows.length === 0) return null;
-  const household = rows[0] as unknown as { id: string; name: string };
-  const caregiverId = randomUUID();
-  await db.sql`
-    INSERT INTO caregiver (id, household_id, nickname, device_key, created_at)
-    VALUES (${caregiverId}, ${household.id}, ${nickname}, ${deviceKey ?? null}, ${new Date().toISOString()})
+  const household = rowsOf<HouseholdRow>(
+    await getDb().sql`
+    SELECT id, name FROM household WHERE invite_code = ${code.toUpperCase()} LIMIT 1
+  `,
+  )[0];
+  if (!household) throwNotFound("邀请码无效");
+
+  const caregiver = { id: randomUUID(), nickname };
+  await getDb().sql`
+    INSERT INTO caregiver (id, household_id, nickname, created_at)
+    VALUES (${caregiver.id}, ${household.id}, ${nickname}, ${new Date().toISOString()})
   `;
-  return { householdId: household.id, householdName: household.name, caregiverId };
+  return { household, caregiver };
+}
+
+export async function getHousehold(householdId: string): Promise<HouseholdSummary> {
+  await ensureSchema();
+  const row = rowsOf<HouseholdRow>(
+    await getDb().sql`
+    SELECT id, name FROM household WHERE id = ${householdId} LIMIT 1
+  `,
+  )[0];
+  if (!row) throwNotFound("家庭不存在");
+  return row;
+}
+
+export async function householdExists(householdId: string): Promise<boolean> {
+  await ensureSchema();
+  return (
+    rowsOf<{ hit: number }>(
+      await getDb().sql`
+      SELECT 1 AS hit FROM household WHERE id = ${householdId} LIMIT 1
+    `,
+    ).length > 0
+  );
 }
 
 export async function caregiverExists(caregiverId: string): Promise<boolean> {
   await ensureSchema();
-  const db = getDb();
-  const { rows = [] } =
-    await db.sql`SELECT 1 AS hit FROM caregiver WHERE id = ${caregiverId} LIMIT 1`;
-  return rows.length > 0;
+  return (
+    rowsOf<{ hit: number }>(
+      await getDb().sql`
+      SELECT 1 AS hit FROM caregiver WHERE id = ${caregiverId} LIMIT 1
+    `,
+    ).length > 0
+  );
+}
+
+export async function getCaregiver(caregiverId: string): Promise<CaregiverRow> {
+  await ensureSchema();
+  const row = rowsOf<CaregiverRow>(
+    await getDb().sql`
+    SELECT id, nickname, household_id FROM caregiver WHERE id = ${caregiverId} LIMIT 1
+  `,
+  )[0];
+  if (!row) throwNotFound("照护者不存在");
+  return row;
+}
+
+export async function caregiverBelongsToHousehold(
+  caregiverId: string,
+  householdId: string,
+): Promise<boolean> {
+  await ensureSchema();
+  return (
+    rowsOf<{ hit: number }>(
+      await getDb().sql`
+      SELECT 1 AS hit FROM caregiver
+      WHERE id = ${caregiverId} AND household_id = ${householdId} LIMIT 1
+    `,
+    ).length > 0
+  );
+}
+
+export function assertCaregiverBelongsToHousehold(
+  caregiver: CaregiverRow | undefined,
+  householdId: string,
+): asserts caregiver is CaregiverRow {
+  if (!caregiver || caregiver.household_id !== householdId) {
+    throw createError({ statusCode: 404, statusMessage: "照护者不存在" });
+  }
 }

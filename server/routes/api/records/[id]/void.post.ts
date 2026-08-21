@@ -1,12 +1,26 @@
-import { getRouterParam, readBody } from "h3";
+import { createError, getRouterParam, readBody } from "h3";
 import { defineHandler } from "nitro";
-import { voidRecord } from "../../../../utils/records";
-import { requireText } from "../../../../utils/validation";
+import { toggleRecordStatus, type RecordStatus } from "../../../../utils/records";
+import { asBody, optionalBoolean, requireText } from "../../../../utils/validation";
 
 export default defineHandler(async (event) => {
-  const id = requireText(getRouterParam(event, "id"), "id");
-  const body = (await readBody(event).catch(() => ({}))) as Record<string, unknown>;
-  const changedBy = typeof body?.changedBy === "string" ? body.changedBy : undefined;
-  const record = await voidRecord(id, changedBy);
-  return { record };
+  const id = getRouterParam(event, "id");
+  if (!id) throw createError({ statusCode: 400, statusMessage: "记录标识缺失" });
+  const body = asBody(await readBody(event));
+  const legacyVoid = optionalBoolean(body.voided, "作废状态");
+  const status = (body.status ??
+    (legacyVoid === true ? "voided" : legacyVoid === false ? "active" : undefined)) as
+    | RecordStatus
+    | undefined;
+  if (status !== "active" && status !== "voided") {
+    throw createError({ statusCode: 400, statusMessage: "状态必须是 active 或 voided" });
+  }
+  return {
+    record: await toggleRecordStatus({
+      id,
+      householdId: requireText(body.householdId, "householdId"),
+      status,
+      expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
+    }),
+  };
 });

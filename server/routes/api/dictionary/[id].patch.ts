@@ -1,12 +1,19 @@
-import { getRouterParam, readBody } from "h3";
+import { createError, getQuery, getRouterParam, readBody } from "h3";
 import { defineHandler } from "nitro";
-import { updateDictionaryItem } from "../../../utils/dictionary";
-import { requireText } from "../../../utils/validation";
+import { updateDictionaryItem } from "../../../utils/config";
+import { asBody, requireText } from "../../../utils/validation";
 
 export default defineHandler(async (event) => {
-  const id = requireText(getRouterParam(event, "id"), "id");
-  const body = (await readBody(event)) as Record<string, unknown>;
-  const label = requireText(body?.label, "选项名称");
-  const item = await updateDictionaryItem(id, label);
-  return { item };
+  const id = getRouterParam(event, "id");
+  if (!id) throw createError({ statusCode: 400, statusMessage: "字典项标识缺失" });
+  const body = asBody(await readBody(event));
+  const householdId = requireText(body.householdId ?? getQuery(event).householdId, "householdId");
+  return {
+    item: await updateDictionaryItem(householdId, id, {
+      label: body.label,
+      sortOrder: body.sortOrder,
+      enabled: body.enabled,
+      isDefault: body.isDefault,
+    }),
+  };
 });

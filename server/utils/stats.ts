@@ -1,20 +1,20 @@
+import type { RecordRow } from "./records";
 import { listRecords } from "./records";
 
 export type StatsGranularity = "day" | "week";
 
 export interface StatsBucket {
   bucket: string;
-  milkMl: number;
-  waterMl: number;
-  bottleMl: number;
-  breastMin: number;
-  solidCount: number;
   feedCount: number;
+  breastMinutes: number;
+  bottleBreastMilkMl: number;
+  formulaMl: number;
+  waterMl: number;
+  solidCount: number;
   diaperCount: number;
   stoolCount: number;
   temperatureCount: number;
   avgIntervalMinutes: number | null;
-  maxIntervalMinutes: number | null;
 }
 
 export interface TemperatureSample {
@@ -22,143 +22,122 @@ export interface TemperatureSample {
   celsius: number;
 }
 
-function localDateKey(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+export interface StatsResult {
+  stats: StatsBucket[];
+  recentTemperatures: TemperatureSample[];
 }
 
-/** 本周一（本地时区 0 点），用于按周聚合。 */
-function mondayOfWeek(date: Date): Date {
-  const result = new Date(date);
-  const day = result.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  result.setDate(result.getDate() + diff);
-  result.setHours(0, 0, 0, 0);
-  return result;
+function numeric(data: Record<string, string | number>, key: string): number {
+  const value = data[key];
+  return typeof value === "number" ? value : 0;
+}
+
+function dateKey(date: Date, granularity: StatsGranularity): string {
+  if (granularity === "day") return date.toISOString().slice(0, 10);
+  const thursday = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const weekday = (thursday.getUTCDay() + 6) % 7;
+  thursday.setUTCDate(thursday.getUTCDate() - weekday + 3);
+  const firstThursday = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 4));
+  const firstWeekday = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - firstWeekday + 3);
+  const week = 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / 604_800_000);
+  return `${thursday.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
 function emptyBucket(bucket: string): StatsBucket {
   return {
     bucket,
-    milkMl: 0,
-    waterMl: 0,
-    bottleMl: 0,
-    breastMin: 0,
-    solidCount: 0,
     feedCount: 0,
+    breastMinutes: 0,
+    bottleBreastMilkMl: 0,
+    formulaMl: 0,
+    waterMl: 0,
+    solidCount: 0,
     diaperCount: 0,
     stoolCount: 0,
     temperatureCount: 0,
     avgIntervalMinutes: null,
-    maxIntervalMinutes: null,
   };
 }
 
-function sumNumeric(value: unknown): number {
-  return typeof value === "number" ? value : 0;
+function addRecord(bucket: StatsBucket, record: RecordRow): void {
+  if (record.type === "feed") {
+    bucket.feedCount += 1;
+    bucket.breastMinutes += numeric(record.data, "breastMinutes");
+    bucket.bottleBreastMilkMl += numeric(record.data, "bottleBreastMilkMl");
+    bucket.formulaMl += numeric(record.data, "formulaMl");
+    bucket.waterMl += numeric(record.data, "waterMl");
+    bucket.solidCount += numeric(record.data, "solidCount");
+  } else if (record.type === "diaper") {
+    bucket.diaperCount += 1;
+    if (record.data.stoolAmount || record.data.stoolShape || record.data.stoolColor) {
+      bucket.stoolCount += 1;
+    }
+  } else if (record.type === "temperature") {
+    bucket.temperatureCount += 1;
+  }
 }
 
-export interface StatsInput {
+function addIntervals(
+  buckets: Map<string, StatsBucket>,
+  records: RecordRow[],
+  granularity: StatsGranularity,
+): void {
+  const previousByBucket = new Map<string, RecordRow>();
+  const intervalTotals = new Map<string, { total: number; count: number }>();
+  for (const record of [...records].sort((left, right) =>
+    left.occurredAt.localeCompare(right.occurredAt),
+  )) {
+    const bucketKey = dateKey(new Date(record.occurredAt), granularity);
+    const previous = previousByBucket.get(bucketKey);
+    if (previous) {
+      const bucket = buckets.get(bucketKey);
+      if (bucket) {
+        const interval = (Date.parse(record.occurredAt) - Date.parse(previous.occurredAt)) / 60_000;
+        const totals = intervalTotals.get(bucketKey) ?? { total: 0, count: 0 };
+        totals.total += interval;
+        totals.count += 1;
+        intervalTotals.set(bucketKey, totals);
+      }
+    }
+    previousByBucket.set(bucketKey, record);
+  }
+  for (const bucket of buckets.values()) {
+    const totals = intervalTotals.get(bucket.bucket);
+    if (totals) bucket.avgIntervalMinutes = Math.round((totals.total / totals.count) * 10) / 10;
+  }
+}
+
+export async function getStats(input: {
+  householdId: string;
   babyId: string;
   granularity: StatsGranularity;
   from?: string;
   to?: string;
-}
-
-/**
- * 按自然日（0 点切日，本地时区）或自然周（周一起）聚合活跃记录；
- * 作废记录不计入统计；喂食间隔归入后一次喂养所在桶。
- */
-export async function getStats(input: StatsInput): Promise<StatsBucket[]> {
+}): Promise<StatsResult> {
   const records = await listRecords({
+    householdId: input.householdId,
     babyId: input.babyId,
     from: input.from,
     to: input.to,
+    includeVoided: false,
   });
-  const active = records
-    .filter((record) => record.status === "active")
-    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
-
   const buckets = new Map<string, StatsBucket>();
-  const intervalsByBucket = new Map<string, number[]>();
-
-  const bucketKeyOf = (date: Date): string =>
-    input.granularity === "week" ? localDateKey(mondayOfWeek(date)) : localDateKey(date);
-
-  const ensureBucket = (key: string): StatsBucket => {
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = emptyBucket(key);
-      buckets.set(key, bucket);
-    }
-    return bucket;
+  for (const record of records) {
+    const key = dateKey(new Date(record.occurredAt), input.granularity);
+    const bucket = buckets.get(key) ?? emptyBucket(key);
+    addRecord(bucket, record);
+    buckets.set(key, bucket);
+  }
+  addIntervals(buckets, records, input.granularity);
+  return {
+    stats: [...buckets.values()].sort((left, right) => left.bucket.localeCompare(right.bucket)),
+    recentTemperatures: records
+      .filter((record) => record.type === "temperature")
+      .slice(0, 20)
+      .map((record) => ({
+        occurredAt: record.occurredAt,
+        celsius: numeric(record.data, "celsius"),
+      })),
   };
-
-  for (const record of active) {
-    const date = new Date(record.occurredAt);
-    const bucket = ensureBucket(bucketKeyOf(date));
-    if (record.type === "feed") {
-      bucket.feedCount += 1;
-      bucket.milkMl += sumNumeric(record.data.milk_ml);
-      bucket.waterMl += sumNumeric(record.data.water_ml);
-      bucket.bottleMl += sumNumeric(record.data.bottle_ml);
-      bucket.breastMin += sumNumeric(record.data.breast_min);
-      bucket.solidCount += sumNumeric(record.data.solid_count);
-    } else if (record.type === "diaper") {
-      bucket.diaperCount += 1;
-      if (record.data.stool_amount) bucket.stoolCount += 1;
-    } else if (typeof record.data.celsius === "number") {
-      bucket.temperatureCount += 1;
-    }
-  }
-
-  const feedRecords = active.filter((record) => record.type === "feed");
-  for (let i = 1; i < feedRecords.length; i += 1) {
-    const prev = feedRecords[i - 1];
-    const curr = feedRecords[i];
-    const minutes = Math.round(
-      (new Date(curr.occurredAt).getTime() - new Date(prev.occurredAt).getTime()) / 60_000,
-    );
-    if (minutes < 0) continue;
-    const key = bucketKeyOf(new Date(curr.occurredAt));
-    const list = intervalsByBucket.get(key) ?? [];
-    list.push(minutes);
-    intervalsByBucket.set(key, list);
-  }
-
-  for (const [key, list] of intervalsByBucket) {
-    const bucket = ensureBucket(key);
-    bucket.avgIntervalMinutes = Math.round(
-      list.reduce((sum, value) => sum + value, 0) / list.length,
-    );
-    bucket.maxIntervalMinutes = Math.max(...list);
-  }
-
-  return [...buckets.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
-}
-
-/** 最近 10 条活跃体温样本（倒序），供体温列表独立消费。 */
-export async function getRecentTemperatureSamples(input: {
-  babyId: string;
-  from?: string;
-  to?: string;
-}): Promise<TemperatureSample[]> {
-  const records = await listRecords({
-    babyId: input.babyId,
-    from: input.from,
-    to: input.to,
-  });
-  return records
-    .filter(
-      (record) =>
-        record.status === "active" &&
-        record.type === "temperature" &&
-        typeof record.data.celsius === "number",
-    )
-    .map((record) => ({
-      occurredAt: record.occurredAt,
-      celsius: record.data.celsius as number,
-    }))
-    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-    .slice(0, 10);
 }

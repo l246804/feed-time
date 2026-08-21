@@ -26,7 +26,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    unocss(),
+    unocss({ mode: "per-module" }),
     unocssBuildCss(),
     nitro({
       serverDir: "./server",
@@ -34,7 +34,7 @@ export default defineConfig({
       database: {
         default: {
           connector: "sqlite",
-          options: {},
+          options: { name: "feed-time" },
         },
       },
     }),
