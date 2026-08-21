@@ -137,6 +137,16 @@ describe("统一记录 API", () => {
     const large = config.data.config.dictionaries.diaper_amount.find(
       (item: { itemKey: string }) => item.itemKey === "large",
     );
+    const firstEdit = await sendJson(
+      testServer.base,
+      `/api/records/${created.data.record.id}`,
+      {
+        householdId,
+        expectedVersion: 1,
+        data: { urineAmount: "medium", note: "改为当前启用值" },
+      },
+      "PATCH",
+    );
     const disabled = await sendJson(
       testServer.base,
       `/api/dictionary/${large.id}`,
@@ -161,7 +171,7 @@ describe("统一记录 API", () => {
       `/api/records/${created.data.record.id}`,
       {
         householdId,
-        expectedVersion: 1,
+        expectedVersion: 2,
         data: { urineAmount: "large", note: "补充说明" },
       },
       "PATCH",
@@ -171,16 +181,17 @@ describe("统一记录 API", () => {
       `/api/records/${created.data.record.id}`,
       {
         householdId,
-        expectedVersion: 2,
+        expectedVersion: 3,
         data: { urineAmount: "legacy-only", note: "不应替换为停用项" },
       },
       "PATCH",
     );
 
     expect(created.status).toBe(200);
+    expect(firstEdit.status).toBe(200);
     expect(disabled.status).toBe(200);
     expect(edited.status).toBe(200);
-    expect(edited.data.record.version).toBe(2);
+    expect(edited.data.record.version).toBe(3);
     expect(edited.data.record.data.urineAmount).toBe("large");
     expect(edited.data.record.data.note).toBe("补充说明");
     expect(replacedWithDisabled.status).toBe(400);

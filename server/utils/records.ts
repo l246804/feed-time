@@ -162,11 +162,32 @@ function dictionaryItemKey(
   const preserved = preservedValues?.[field] ?? [];
   const item = dictionaries[kind].find(
     (candidate) =>
-      (candidate.enabled || preserved.includes(candidate.itemKey)) &&
+      (candidate.enabled ||
+        preserved.includes(candidate.itemKey) ||
+        preserved.includes(candidate.label)) &&
       (candidate.itemKey === value || candidate.label === value),
   );
   if (!item) throw createError({ statusCode: 400, statusMessage: `${field}不是有效的字典项` });
   return item.itemKey;
+}
+
+function preservedDictionaryValuesFromRows(
+  rows: { data_json: string }[],
+): Record<string, string[]> {
+  const values = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const data = JSON.parse(row.data_json) as Record<string, unknown>;
+    for (const field of Object.keys(dictionaryKindByField)) {
+      const value = data[field];
+      if (typeof value !== "string") continue;
+      const fieldValues = values.get(field) ?? new Set<string>();
+      fieldValues.add(value);
+      values.set(field, fieldValues);
+    }
+  }
+  return Object.fromEntries(
+    [...values.entries()].map(([field, fieldValues]) => [field, [...fieldValues]]),
+  );
 }
 
 export function validateRecordData(
@@ -369,11 +390,15 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
   const occurredAt = input.occurredAt
     ? requireIsoTime(input.occurredAt, "发生时间")
     : current.occurredAt;
-  const preservedDictionaryValues = Object.fromEntries(
-    Object.entries(current.data)
-      .filter(([field, value]) => field in dictionaryKindByField && typeof value === "string")
-      .map(([field, value]) => [field, [value as string]]),
+  const revisionRows = rowsOf<{ data_json: string }>(
+    await getDb().sql`
+      SELECT data_json
+      FROM record_revision
+      WHERE record_id = ${input.id}
+      ORDER BY version ASC
+    `,
   );
+  const preservedDictionaryValues = preservedDictionaryValuesFromRows(revisionRows);
   const data = validateRecordData(
     current.type,
     input.data,
