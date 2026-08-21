@@ -78,4 +78,20 @@ describe("家庭、宝宝与服务端配置", () => {
     const response = await fetch(`${testServer.base}/api/config?householdId=missing`);
     expect(response.status).toBe(401);
   });
+
+  it("邀请码连续失败后会暂时限流", async () => {
+    const headers = { "content-type": "application/json", "x-forwarded-for": "203.0.113.42" };
+    const responses: Response[] = [];
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      responses.push(
+        await fetch(`${testServer.base}/api/households/join`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ code: "INVALID", nickname: "访客" }),
+        }),
+      );
+    }
+    expect(responses.slice(0, 10).every((response) => response.status === 404)).toBe(true);
+    expect(responses[10].status).toBe(429);
+  });
 });

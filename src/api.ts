@@ -229,16 +229,29 @@ export function loadSession(): Session | null {
   const value = window.localStorage.getItem("feedtime.session");
   if (!value) return null;
   try {
-    const session = JSON.parse(value) as Partial<Session>;
-    if (typeof session.sessionToken !== "string" || session.sessionToken.length === 0) {
+    const session: unknown = JSON.parse(value);
+    if (!isSession(session)) {
       window.localStorage.removeItem("feedtime.session");
       return null;
     }
-    return session as Session;
+    return session;
   } catch {
     window.localStorage.removeItem("feedtime.session");
     return null;
   }
+}
+
+function isSession(value: unknown): value is Session {
+  if (typeof value !== "object" || value === null) return false;
+  const session = value as Record<string, unknown>;
+  return [
+    "householdId",
+    "householdName",
+    "inviteCode",
+    "caregiverId",
+    "caregiverNickname",
+    "sessionToken",
+  ].every((key) => typeof session[key] === "string" && session[key] !== "");
 }
 
 export function clearSession(): void {

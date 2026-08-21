@@ -155,11 +155,14 @@ function dictionaryItemKey(
   value: string,
   field: string,
   dictionaries: HouseholdConfig["dictionaries"] | undefined,
+  allowDisabled: boolean,
 ): string {
   const kind = dictionaryKindByField[field as keyof typeof dictionaryKindByField];
   if (!kind || !dictionaries) return value;
   const item = dictionaries[kind].find(
-    (candidate) => candidate.enabled && (candidate.itemKey === value || candidate.label === value),
+    (candidate) =>
+      (candidate.enabled || allowDisabled) &&
+      (candidate.itemKey === value || candidate.label === value),
   );
   if (!item) throw createError({ statusCode: 400, statusMessage: `${field}不是有效的字典项` });
   return item.itemKey;
@@ -170,6 +173,7 @@ export function validateRecordData(
   value: unknown,
   mlStep: number,
   dictionaries?: HouseholdConfig["dictionaries"],
+  allowDisabledDictionaryItems = false,
 ): RecordData {
   const input = normaliseKeys(type, asRecordData(value));
   const result: RecordData = {};
@@ -199,7 +203,8 @@ export function validateRecordData(
     ] as const;
     for (const [key, label] of diaperFields) {
       const text = optionalText(input[key], label);
-      if (text) result[key] = dictionaryItemKey(text, key, dictionaries);
+      if (text)
+        result[key] = dictionaryItemKey(text, key, dictionaries, allowDisabledDictionaryItems);
     }
   }
 
@@ -216,6 +221,7 @@ export function validateRecordData(
       requireText(input.eventType, "特殊事件类型"),
       "eventType",
       dictionaries,
+      allowDisabledDictionaryItems,
     );
     if (!note) throw createError({ statusCode: 400, statusMessage: "特殊事件必须填写备注" });
   }
@@ -363,7 +369,13 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
   const occurredAt = input.occurredAt
     ? requireIsoTime(input.occurredAt, "发生时间")
     : current.occurredAt;
-  const data = validateRecordData(current.type, input.data, config.mlStep, config.dictionaries);
+  const data = validateRecordData(
+    current.type,
+    input.data,
+    config.mlStep,
+    config.dictionaries,
+    true,
+  );
   const now = new Date().toISOString();
   const nextVersion = current.version + 1;
 

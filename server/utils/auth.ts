@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createError } from "h3";
-import { ensureSchema, getDb } from "./db";
+import { ensureSchema, getDb, type AppDatabase } from "./db";
 
 export interface HouseholdSession {
   householdId: string;
@@ -16,24 +16,40 @@ export interface RequestLike {
   req: {
     headers: Headers;
   };
+  node?: {
+    req?: {
+      socket?: {
+        remoteAddress?: string;
+      };
+    };
+  };
 }
 
 const JOIN_RATE_WINDOW_MS = 5 * 60_000;
 const JOIN_RATE_LIMIT = 10;
+const JOIN_RATE_KEY_LIMIT = 1_024;
 const failedJoinAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function requestClientKey(event: RequestLike): string {
-  return (
-    event.req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    event.req.headers.get("cf-connecting-ip") ||
-    "unknown"
-  );
+  return event.node?.req?.socket?.remoteAddress ?? "unknown";
+}
+
+function pruneJoinAttempts(now: number): void {
+  for (const [key, attempt] of failedJoinAttempts) {
+    if (attempt.resetAt <= now) failedJoinAttempts.delete(key);
+  }
+  while (failedJoinAttempts.size >= JOIN_RATE_KEY_LIMIT) {
+    const oldestKey = failedJoinAttempts.keys().next().value;
+    if (oldestKey === undefined) return;
+    failedJoinAttempts.delete(oldestKey);
+  }
 }
 
 export function enforceJoinRateLimit(event: RequestLike): void {
   const key = requestClientKey(event);
   const current = failedJoinAttempts.get(key);
   const now = Date.now();
+  pruneJoinAttempts(now);
   if (!current || current.resetAt <= now) {
     failedJoinAttempts.delete(key);
     return;
@@ -46,6 +62,7 @@ export function enforceJoinRateLimit(event: RequestLike): void {
 export function recordFailedJoinAttempt(event: RequestLike): void {
   const key = requestClientKey(event);
   const now = Date.now();
+  pruneJoinAttempts(now);
   const current = failedJoinAttempts.get(key);
   if (!current || current.resetAt <= now) {
     failedJoinAttempts.set(key, { count: 1, resetAt: now + JOIN_RATE_WINDOW_MS });
@@ -68,12 +85,12 @@ function hashToken(token: string): string {
 }
 
 export async function createCaregiverSession(
+  db: AppDatabase,
   householdId: string,
   caregiverId: string,
 ): Promise<string> {
-  await ensureSchema();
   const token = randomBytes(32).toString("base64url");
-  await getDb().sql`
+  await db.sql`
     INSERT INTO caregiver_session
       (id, household_id, caregiver_id, token_hash, created_at)
     VALUES (${randomUUID()}, ${householdId}, ${caregiverId}, ${hashToken(token)}, ${new Date().toISOString()})

@@ -87,8 +87,8 @@ describe("React 应用引导", () => {
     fireEvent.click(screen.getByRole("button", { name: "创建并开始" }));
     await screen.findByRole("heading", { name: "先添加宝宝" });
 
-    fireEvent.change(screen.getByLabelText("宝宝名称"), { target: { value: "团团" } });
-    fireEvent.click(screen.getByRole("button", { name: "添加宝宝" }));
+    fireEvent.change(await screen.findByLabelText("宝宝名称"), { target: { value: "团团" } });
+    fireEvent.click(await screen.findByRole("button", { name: "添加宝宝" }));
     await screen.findByRole("heading", { name: "记录时间线" });
 
     fireEvent.click(screen.getByRole("button", { name: "添加宝宝" }));

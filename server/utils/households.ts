@@ -60,6 +60,7 @@ export async function createHousehold(name: string, nickname: string): Promise<C
   const caregiverId = randomUUID();
   const now = new Date().toISOString();
   let inviteCode = "";
+  let sessionToken = "";
 
   await withTransaction(async (db) => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -81,9 +82,9 @@ export async function createHousehold(name: string, nickname: string): Promise<C
       VALUES (${caregiverId}, ${householdId}, ${nickname}, ${now})
     `;
     await seedHouseholdConfig(db, householdId, now);
+    sessionToken = await createCaregiverSession(db, householdId, caregiverId);
   });
 
-  const sessionToken = await createCaregiverSession(householdId, caregiverId);
   return {
     household: { id: householdId, name, inviteCode },
     caregiver: { id: caregiverId, nickname },
@@ -101,11 +102,14 @@ export async function joinHousehold(code: string, nickname: string): Promise<Joi
   if (!household) throwNotFound("邀请码无效");
 
   const caregiver = { id: randomUUID(), nickname };
-  await getDb().sql`
-    INSERT INTO caregiver (id, household_id, nickname, created_at)
-    VALUES (${caregiver.id}, ${household.id}, ${nickname}, ${new Date().toISOString()})
-  `;
-  const sessionToken = await createCaregiverSession(household.id, caregiver.id);
+  let sessionToken = "";
+  await withTransaction(async (db) => {
+    await db.sql`
+      INSERT INTO caregiver (id, household_id, nickname, created_at)
+      VALUES (${caregiver.id}, ${household.id}, ${nickname}, ${new Date().toISOString()})
+    `;
+    sessionToken = await createCaregiverSession(db, household.id, caregiver.id);
+  });
   return { household, caregiver, sessionToken };
 }
 

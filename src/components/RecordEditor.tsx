@@ -90,8 +90,15 @@ function initialData(
 function dictionaryOptions(
   config: HouseholdConfig,
   kind: "diaper_amount" | "diaper_shape" | "diaper_color" | "special_event",
+  currentValue?: string,
 ) {
-  return config.dictionaries[kind].filter((item) => item.enabled);
+  return config.dictionaries[kind]
+    .filter((item) => item.enabled || item.itemKey === currentValue)
+    .map((item) => ({
+      itemKey: item.itemKey,
+      label: item.enabled ? item.label : `${item.label}（已停用）`,
+      disabled: !item.enabled,
+    }));
 }
 
 function NumberInputField({
@@ -139,7 +146,7 @@ function SelectField({
   label: string;
   value: string | undefined;
   placeholder: string;
-  options: { itemKey: string; label: string }[];
+  options: { itemKey: string; label: string; disabled?: boolean }[];
   onChange: (value: string) => void;
 }) {
   return (
@@ -163,7 +170,12 @@ function SelectField({
             <Select.Popup className="select-popup">
               <Select.List>
                 {options.map((option) => (
-                  <Select.Item className="select-item" key={option.itemKey} value={option.itemKey}>
+                  <Select.Item
+                    className="select-item"
+                    disabled={option.disabled}
+                    key={option.itemKey}
+                    value={option.itemKey}
+                  >
                     <Select.ItemText>{option.label}</Select.ItemText>
                     <Select.ItemIndicator>
                       <span aria-hidden="true" className="i-lucide-check" />
@@ -335,28 +347,28 @@ export default function RecordEditor({
             label={fieldLabels.urineAmount}
             value={data.urineAmount as string | undefined}
             placeholder="选择小便量"
-            options={dictionaryOptions(config, "diaper_amount")}
+            options={dictionaryOptions(config, "diaper_amount", data.urineAmount as string)}
             onChange={(value) => setValue("urineAmount", value)}
           />
           <SelectField
             label={fieldLabels.stoolAmount}
             value={data.stoolAmount as string | undefined}
             placeholder="选择大便量"
-            options={dictionaryOptions(config, "diaper_amount")}
+            options={dictionaryOptions(config, "diaper_amount", data.stoolAmount as string)}
             onChange={(value) => setValue("stoolAmount", value)}
           />
           <SelectField
             label={fieldLabels.stoolShape}
             value={data.stoolShape as string | undefined}
             placeholder="选择形状"
-            options={dictionaryOptions(config, "diaper_shape")}
+            options={dictionaryOptions(config, "diaper_shape", data.stoolShape as string)}
             onChange={(value) => setValue("stoolShape", value)}
           />
           <SelectField
             label={fieldLabels.stoolColor}
             value={data.stoolColor as string | undefined}
             placeholder="选择颜色"
-            options={dictionaryOptions(config, "diaper_color")}
+            options={dictionaryOptions(config, "diaper_color", data.stoolColor as string)}
             onChange={(value) => setValue("stoolColor", value)}
           />
         </div>
@@ -377,7 +389,7 @@ export default function RecordEditor({
           label={fieldLabels.eventType}
           value={data.eventType as string | undefined}
           placeholder="选择事件类型"
-          options={dictionaryOptions(config, "special_event")}
+          options={dictionaryOptions(config, "special_event", data.eventType as string)}
           onChange={(value) => setValue("eventType", value)}
         />
       )}

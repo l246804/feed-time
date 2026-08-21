@@ -125,6 +125,43 @@ describe("统一记录 API", () => {
     expect(versions.data.versions[0].snapshot.status).toBeUndefined();
   });
 
+  it("停用字典项后仍可编辑保留该值的已有记录", async () => {
+    const created = await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      caregiverId,
+      type: "diaper",
+      data: { urineAmount: "large" },
+    });
+    const config = await getJson(testServer.base, `/api/config?householdId=${householdId}`);
+    const large = config.data.config.dictionaries.diaper_amount.find(
+      (item: { itemKey: string }) => item.itemKey === "large",
+    );
+    const disabled = await sendJson(
+      testServer.base,
+      `/api/dictionary/${large.id}`,
+      { householdId, enabled: false },
+      "PATCH",
+    );
+    const edited = await sendJson(
+      testServer.base,
+      `/api/records/${created.data.record.id}`,
+      {
+        householdId,
+        expectedVersion: 1,
+        data: { urineAmount: "large", note: "补充说明" },
+      },
+      "PATCH",
+    );
+
+    expect(created.status).toBe(200);
+    expect(disabled.status).toBe(200);
+    expect(edited.status).toBe(200);
+    expect(edited.data.record.version).toBe(2);
+    expect(edited.data.record.data.urineAmount).toBe("large");
+    expect(edited.data.record.data.note).toBe("补充说明");
+  });
+
   it("作废和恢复只切换当前状态，不增加版本，并保护内容编辑", async () => {
     const voided = await postJson(testServer.base, `/api/records/${feedId}/void`, {
       householdId,
