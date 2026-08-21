@@ -155,13 +155,14 @@ function dictionaryItemKey(
   value: string,
   field: string,
   dictionaries: HouseholdConfig["dictionaries"] | undefined,
-  allowDisabled: boolean,
+  preservedValues: Record<string, string[]> | undefined,
 ): string {
   const kind = dictionaryKindByField[field as keyof typeof dictionaryKindByField];
   if (!kind || !dictionaries) return value;
+  const preserved = preservedValues?.[field] ?? [];
   const item = dictionaries[kind].find(
     (candidate) =>
-      (candidate.enabled || allowDisabled) &&
+      (candidate.enabled || preserved.includes(candidate.itemKey)) &&
       (candidate.itemKey === value || candidate.label === value),
   );
   if (!item) throw createError({ statusCode: 400, statusMessage: `${field}不是有效的字典项` });
@@ -173,7 +174,7 @@ export function validateRecordData(
   value: unknown,
   mlStep: number,
   dictionaries?: HouseholdConfig["dictionaries"],
-  allowDisabledDictionaryItems = false,
+  preservedDictionaryValues?: Record<string, string[]>,
 ): RecordData {
   const input = normaliseKeys(type, asRecordData(value));
   const result: RecordData = {};
@@ -203,8 +204,7 @@ export function validateRecordData(
     ] as const;
     for (const [key, label] of diaperFields) {
       const text = optionalText(input[key], label);
-      if (text)
-        result[key] = dictionaryItemKey(text, key, dictionaries, allowDisabledDictionaryItems);
+      if (text) result[key] = dictionaryItemKey(text, key, dictionaries, preservedDictionaryValues);
     }
   }
 
@@ -221,7 +221,7 @@ export function validateRecordData(
       requireText(input.eventType, "特殊事件类型"),
       "eventType",
       dictionaries,
-      allowDisabledDictionaryItems,
+      preservedDictionaryValues,
     );
     if (!note) throw createError({ statusCode: 400, statusMessage: "特殊事件必须填写备注" });
   }
@@ -369,12 +369,17 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
   const occurredAt = input.occurredAt
     ? requireIsoTime(input.occurredAt, "发生时间")
     : current.occurredAt;
+  const preservedDictionaryValues = Object.fromEntries(
+    Object.entries(current.data)
+      .filter(([field, value]) => field in dictionaryKindByField && typeof value === "string")
+      .map(([field, value]) => [field, [value as string]]),
+  );
   const data = validateRecordData(
     current.type,
     input.data,
     config.mlStep,
     config.dictionaries,
-    true,
+    preservedDictionaryValues,
   );
   const now = new Date().toISOString();
   const nextVersion = current.version + 1;

@@ -28,10 +28,18 @@ export interface RequestLike {
 const JOIN_RATE_WINDOW_MS = 5 * 60_000;
 const JOIN_RATE_LIMIT = 10;
 const JOIN_RATE_KEY_LIMIT = 1_024;
+const TRUST_FORWARDED_HEADERS = process.env.FEED_TIME_TRUST_PROXY === "1";
 const failedJoinAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function requestClientKey(event: RequestLike): string {
-  return event.node?.req?.socket?.remoteAddress ?? "unknown";
+  const remoteAddress = event.node?.req?.socket?.remoteAddress;
+  if (TRUST_FORWARDED_HEADERS) {
+    const forwardedAddress =
+      event.req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      event.req.headers.get("cf-connecting-ip");
+    if (forwardedAddress) return forwardedAddress;
+  }
+  return remoteAddress ?? "unknown";
 }
 
 function pruneJoinAttempts(now: number): void {

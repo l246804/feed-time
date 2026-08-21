@@ -143,6 +143,19 @@ describe("统一记录 API", () => {
       { householdId, enabled: false },
       "PATCH",
     );
+    const addedDisabled = await postJson(testServer.base, "/api/dictionary", {
+      householdId,
+      kind: "diaper_amount",
+      itemKey: "legacy-only",
+      label: "历史值",
+      sortOrder: 10,
+    });
+    await sendJson(
+      testServer.base,
+      `/api/dictionary/${addedDisabled.data.item.id}`,
+      { householdId, enabled: false },
+      "PATCH",
+    );
     const edited = await sendJson(
       testServer.base,
       `/api/records/${created.data.record.id}`,
@@ -153,6 +166,16 @@ describe("统一记录 API", () => {
       },
       "PATCH",
     );
+    const replacedWithDisabled = await sendJson(
+      testServer.base,
+      `/api/records/${created.data.record.id}`,
+      {
+        householdId,
+        expectedVersion: 2,
+        data: { urineAmount: "legacy-only", note: "不应替换为停用项" },
+      },
+      "PATCH",
+    );
 
     expect(created.status).toBe(200);
     expect(disabled.status).toBe(200);
@@ -160,6 +183,7 @@ describe("统一记录 API", () => {
     expect(edited.data.record.version).toBe(2);
     expect(edited.data.record.data.urineAmount).toBe("large");
     expect(edited.data.record.data.note).toBe("补充说明");
+    expect(replacedWithDisabled.status).toBe(400);
   });
 
   it("作废和恢复只切换当前状态，不增加版本，并保护内容编辑", async () => {
