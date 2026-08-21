@@ -37,23 +37,21 @@ const dataLabels: Record<string, string> = {
   note: "备注",
 };
 
+const dictionaryKindByField = {
+  urineAmount: "diaper_amount",
+  stoolAmount: "diaper_amount",
+  stoolShape: "diaper_shape",
+  stoolColor: "diaper_color",
+  eventType: "special_event",
+} as const;
+
 function formatDataValue(key: string, value: string | number, config: HouseholdConfig): string {
-  const dictionaryKinds = [
-    "diaper_amount",
-    "diaper_shape",
-    "diaper_color",
-    "special_event",
-  ] as const;
-  for (const kind of dictionaryKinds) {
+  const kind = dictionaryKindByField[key as keyof typeof dictionaryKindByField];
+  if (kind) {
     const item = config.dictionaries[kind].find(
       (candidate) => candidate.itemKey === value || candidate.label === value,
     );
-    if (
-      item &&
-      ["urineAmount", "stoolAmount", "stoolShape", "stoolColor", "eventType"].includes(key)
-    ) {
-      return item.label;
-    }
+    if (item) return item.label;
   }
   if (key === "celsius") return `${value} °C`;
   if (key.endsWith("Ml")) return `${value} ml`;
@@ -109,7 +107,7 @@ function DetailContent({
               {formatDay(occurredAt.slice(0, 10))} {formatTime(occurredAt)}
             </time>
           </div>
-          {record.status === "voided" && (
+          {record.status === "voided" && !snapshot && (
             <span className="status-pill status-pill-voided">作废</span>
           )}
         </div>
@@ -252,26 +250,38 @@ export default function RecordDetail({
                     </p>
                   )}
                   <div className="version-list">
-                    {versions.map((version) => (
-                      <Button
-                        className={`version-row ${selectedVersion === version.snapshot.version ? "version-row-selected" : ""}`}
-                        key={version.snapshot.version}
-                        onClick={() => setSelectedVersion(version.snapshot.version)}
-                        type="button"
-                      >
-                        <span>
-                          <strong>v{version.snapshot.version}</strong>
-                          <small>
-                            {formatDay(version.snapshot.occurredAt.slice(0, 10))}{" "}
-                            {formatTime(version.snapshot.occurredAt)}
-                          </small>
-                        </span>
-                        <span>
-                          <small>{version.changedByNickname ?? "照护者"}</small>
-                          {version.snapshot.version === record.version && <em>当前</em>}
-                        </span>
-                      </Button>
-                    ))}
+                    {versions.map((version) => {
+                      const versionRecord = snapshotAsRecord(currentRecord, version.snapshot);
+                      const versionNote =
+                        typeof version.snapshot.data.note === "string" &&
+                        version.snapshot.data.note.trim()
+                          ? version.snapshot.data.note
+                          : "无";
+                      return (
+                        <Button
+                          className={`version-row ${selectedVersion === version.snapshot.version ? "version-row-selected" : ""}`}
+                          key={version.snapshot.version}
+                          onClick={() => setSelectedVersion(version.snapshot.version)}
+                          type="button"
+                        >
+                          <span className="version-row-primary">
+                            <span>
+                              <strong>v{version.snapshot.version}</strong>
+                              <small>
+                                {formatDay(version.snapshot.occurredAt.slice(0, 10))}{" "}
+                                {formatTime(version.snapshot.occurredAt)}
+                              </small>
+                            </span>
+                            <small>{recordSummary(versionRecord, config)}</small>
+                            <small>备注：{versionNote}</small>
+                          </span>
+                          <span>
+                            <small>{version.changedByNickname ?? "照护者"}</small>
+                            {version.snapshot.version === record.version && <em>当前</em>}
+                          </span>
+                        </Button>
+                      );
+                    })}
                   </div>
                 </section>
               </div>

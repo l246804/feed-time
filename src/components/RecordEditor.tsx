@@ -52,8 +52,39 @@ function fromLocalInput(value: string): string {
   return new Date(value).toISOString();
 }
 
-function initialData(record?: RecordItem, snapshot?: RecordSnapshot): RecordData {
-  return { ...(snapshot?.data ?? record?.data) };
+const dictionaryFields = {
+  diaper: {
+    urineAmount: "diaper_amount",
+    stoolAmount: "diaper_amount",
+    stoolShape: "diaper_shape",
+    stoolColor: "diaper_color",
+  },
+  special_event: {
+    eventType: "special_event",
+  },
+} as const;
+
+function defaultData(config: HouseholdConfig, type: RecordType): RecordData {
+  const fields = dictionaryFields[type as keyof typeof dictionaryFields];
+  if (!fields) return {};
+  return Object.fromEntries(
+    Object.entries(fields).flatMap(([field, kind]) => {
+      const item = config.dictionaries[kind].find(
+        (candidate) => candidate.enabled && candidate.isDefault,
+      );
+      return item ? [[field, item.itemKey]] : [];
+    }),
+  );
+}
+
+function initialData(
+  config: HouseholdConfig,
+  type: RecordType,
+  record?: RecordItem,
+  snapshot?: RecordSnapshot,
+): RecordData {
+  if (snapshot?.data ?? record?.data) return { ...(snapshot?.data ?? record?.data) };
+  return defaultData(config, type);
 }
 
 function dictionaryOptions(
@@ -114,7 +145,13 @@ function SelectField({
   return (
     <div className="field-stack">
       <label className="field-label">{label}</label>
-      <Select.Root value={value ?? null} onValueChange={(next) => onChange(String(next ?? ""))}>
+      <Select.Root
+        itemToStringLabel={(itemKey) =>
+          options.find((option) => option.itemKey === itemKey)?.label ?? String(itemKey)
+        }
+        value={value ?? null}
+        onValueChange={(next) => onChange(String(next ?? ""))}
+      >
         <Select.Trigger className="select-trigger" aria-label={label}>
           <Select.Value placeholder={placeholder} />
           <Select.Icon>
@@ -155,7 +192,7 @@ export default function RecordEditor({
   const [occurredAt, setOccurredAt] = useState(
     toLocalInput(snapshot?.occurredAt ?? record?.occurredAt ?? new Date().toISOString()),
   );
-  const [data, setData] = useState<RecordData>(() => initialData(record, snapshot));
+  const [data, setData] = useState<RecordData>(() => initialData(config, type, record, snapshot));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -229,8 +266,9 @@ export default function RecordEditor({
             id="record-type"
             value={type}
             onChange={(event) => {
-              setType(event.target.value as RecordType);
-              setData({});
+              const nextType = event.target.value as RecordType;
+              setType(nextType);
+              setData(defaultData(config, nextType));
             }}
           >
             {Object.entries(typeLabels).map(([value, label]) => (

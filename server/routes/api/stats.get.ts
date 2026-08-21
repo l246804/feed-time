@@ -1,6 +1,6 @@
 import { createError, getQuery } from "h3";
 import { defineHandler } from "nitro";
-import { getStats, type StatsGranularity } from "../../utils/stats";
+import { getStats, type StatsGranularity, validateTimeZone } from "../../utils/stats";
 import { parseRecordQueryTime } from "../../utils/records";
 import { requireText } from "../../utils/validation";
 
@@ -16,5 +16,6 @@ export default defineHandler(async (event) => {
     granularity: granularity as StatsGranularity,
     from: parseRecordQueryTime(query.from, "开始时间"),
     to: parseRecordQueryTime(query.to, "结束时间"),
+    timeZone: validateTimeZone(query.timeZone ?? "UTC"),
   });
 });

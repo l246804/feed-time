@@ -1,5 +1,6 @@
 import type { RecordRow } from "./records";
 import { listRecords } from "./records";
+import { createError } from "h3";
 
 export type StatsGranularity = "day" | "week";
 
@@ -32,9 +33,57 @@ function numeric(data: Record<string, string | number>, key: string): number {
   return typeof value === "number" ? value : 0;
 }
 
-function dateKey(date: Date, granularity: StatsGranularity): string {
-  if (granularity === "day") return date.toISOString().slice(0, 10);
-  const thursday = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+interface CalendarDate {
+  year: number;
+  month: number;
+  day: number;
+}
+
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      calendar: "gregory",
+      day: "2-digit",
+      month: "2-digit",
+      numberingSystem: "latn",
+      timeZone,
+      year: "numeric",
+    });
+    dateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+export function validateTimeZone(value: unknown): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw createError({ statusCode: 400, statusMessage: "时区不能为空" });
+  }
+  const timeZone = value.trim();
+  try {
+    formatterFor(timeZone).format();
+  } catch {
+    throw createError({ statusCode: 400, statusMessage: "时区格式无效" });
+  }
+  return timeZone;
+}
+
+function calendarDate(date: Date, timeZone: string): CalendarDate {
+  const parts = formatterFor(timeZone).formatToParts(date);
+  const part = (type: "year" | "month" | "day") =>
+    Number(parts.find((candidate) => candidate.type === type)?.value);
+  return { year: part("year"), month: part("month"), day: part("day") };
+}
+
+function dateKey(date: Date, granularity: StatsGranularity, timeZone: string): string {
+  const local = calendarDate(date, timeZone);
+  if (granularity === "day") {
+    return `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
+  }
+
+  const thursday = new Date(Date.UTC(local.year, local.month - 1, local.day));
   const weekday = (thursday.getUTCDay() + 6) % 7;
   thursday.setUTCDate(thursday.getUTCDate() - weekday + 3);
   const firstThursday = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 4));
@@ -82,13 +131,14 @@ function addIntervals(
   buckets: Map<string, StatsBucket>,
   records: RecordRow[],
   granularity: StatsGranularity,
+  timeZone: string,
 ): void {
   const previousByBucket = new Map<string, RecordRow>();
   const intervalTotals = new Map<string, { total: number; count: number }>();
-  for (const record of [...records].sort((left, right) =>
-    left.occurredAt.localeCompare(right.occurredAt),
-  )) {
-    const bucketKey = dateKey(new Date(record.occurredAt), granularity);
+  for (const record of records
+    .filter((candidate) => candidate.type === "feed")
+    .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt))) {
+    const bucketKey = dateKey(new Date(record.occurredAt), granularity, timeZone);
     const previous = previousByBucket.get(bucketKey);
     if (previous) {
       const bucket = buckets.get(bucketKey);
@@ -114,7 +164,9 @@ export async function getStats(input: {
   granularity: StatsGranularity;
   from?: string;
   to?: string;
+  timeZone?: string;
 }): Promise<StatsResult> {
+  const timeZone = validateTimeZone(input.timeZone ?? "UTC");
   const records = await listRecords({
     householdId: input.householdId,
     babyId: input.babyId,
@@ -124,12 +176,12 @@ export async function getStats(input: {
   });
   const buckets = new Map<string, StatsBucket>();
   for (const record of records) {
-    const key = dateKey(new Date(record.occurredAt), input.granularity);
+    const key = dateKey(new Date(record.occurredAt), input.granularity, timeZone);
     const bucket = buckets.get(key) ?? emptyBucket(key);
     addRecord(bucket, record);
     buckets.set(key, bucket);
   }
-  addIntervals(buckets, records, input.granularity);
+  addIntervals(buckets, records, input.granularity, timeZone);
   return {
     stats: [...buckets.values()].sort((left, right) => left.bucket.localeCompare(right.bucket)),
     recentTemperatures: records

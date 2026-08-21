@@ -182,7 +182,8 @@ export async function fetchStats(
   babyId: string,
   granularity: "day" | "week",
 ): Promise<StatsResult> {
-  return getJson<StatsResult>(`/api/stats${query({ householdId, babyId, granularity })}`);
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  return getJson<StatsResult>(`/api/stats${query({ householdId, babyId, granularity, timeZone })}`);
 }
 
 export async function addDictionaryItem(

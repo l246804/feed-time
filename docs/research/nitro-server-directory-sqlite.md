@@ -8,8 +8,8 @@
 1. `server/` 不是 Nitro 自动扫描的唯一“魔法目录”；它是通过 `serverDir` 配置指定的扫描根。本仓库已配置 `serverDir: "./server"`，路由和服务端工具统一位于根目录 `server/` 下。
 2. Nitro 负责文件系统发现和编译路由，H3 负责运行时的事件处理器、路由匹配和响应。一个路由文件导出一个默认 H3 handler；文件名决定 URL、HTTP 方法、动态参数和环境。
 3. Nitro 原生提供两条前端静态服务路径：`public/` 文件直接公开；根部 `index.html` 可作为未匹配请求的 renderer，从而支持 SPA fallback。生产构建会把公开资源复制到 `.output/public/`。
-4. Nitro 的 SQL 层目前仍是 experimental。启用 `experimental.database` 后，默认连接是 SQLite，Nitro 文档给出的默认运行时文件是 `.data/db.sqlite`；通过 `useDatabase()` 获取连接，用 `db.sql`、`db.exec` 和 `db.prepare` 执行 SQL。
-5. 当前 `connector: "sqlite"` 走 db0 的 `node-sqlite` 别名，即 Node 原生 `node:sqlite`。官方 db0 文档要求 Node.js ≥22.5；因此本仓库部署文档中允许的 Node 20.19 分支不能支持当前数据库配置。若同时满足仓库现有 Node 约束，生产基线应选 Node ≥22.12。
+4. Nitro 的 SQL 层目前仍是 experimental。启用 `experimental.database` 后，默认连接是 SQLite，Nitro 文档给出的默认运行时文件是 `.data/db.sqlite`；本仓库通过 `options.name: "feed-time"` 使用 `.data/feed-time.sqlite`。通过 `useDatabase()` 获取连接，用 `db.sql`、`db.exec` 和 `db.prepare` 执行 SQL。
+5. 当前 `connector: "sqlite"` 走 db0 的 `node-sqlite` 别名，即 Node 原生 `node:sqlite`。本仓库在 `package.json` 用 `engines.node` 固定为 `^22.18.0 || >=24.11.0`，这是同时满足 Vite+、Nitro 和当前 SQLite connector 的交集；`docs/deployment.md` 有意不重复维护运行时说明。
 6. 对一个没有旧数据、明确不做 legacy migration 的新数据库，最小可靠方案是：一次性的规范 DDL bootstrap、明确的主键/唯一/非空/检查/外键约束、参数化 DML、一次初始化的并发门闩，以及把 `.data/` 当作可写且持久化的运行时状态。`CREATE TABLE IF NOT EXISTS` 只保证“缺表时创建”；如果同名表已经存在但结构不同，它不会替你升级结构。
 
 ## 1. 本仓库的适用关系
@@ -31,7 +31,7 @@ nitro({
 
 按 Nitro 的官方配置语义，`serverDir` 是扫描 routes、middleware、plugins 等内容的 server directory；当前配置会直接扫描 `server/routes/` 和 `server/utils/`。[Nitro Routing：配置参考](https://nitro.build/docs/routing)、[Nitro 官方 Vite 集成示例](https://nitro.build/)
 
-仓库的 `docs/deployment.md` 目前允许 `^20.19.0 || >=22.12.0`。这与当前 `connector: "sqlite"` 的官方实现存在交集之外的分支：db0 的 `node-sqlite` 要求 Node.js ≥22.5，故 Node 20.19 只能满足 Nitro 的一般运行时约束，不能满足此 SQLite connector 的运行时约束。[仓库部署说明](../../docs/deployment.md)、[db0 SQLite connector](https://db0.unjs.io/connectors/sqlite)
+仓库的 `docs/deployment.md` 只声明文档范围，不承载 Node 版本契约；当前版本契约位于 `package.json` 的 `engines.node`。它取 Vite+ `^20.19.0 || ^22.18.0 || >=24.11.0`、Nitro `^20.19.0 || >=22.12.0` 与 SQLite connector 的交集，故项目使用 `^22.18.0 || >=24.11.0`。[仓库 package manifest](../../package.json)、[仓库部署说明](../../docs/deployment.md)、[db0 SQLite connector](https://db0.unjs.io/connectors/sqlite)
 
 仓库当前 `server/utils/db.ts` 只负责规范化 schema 的初始化和版本门闩；本次重构不读取或迁移旧数据库文件，后续结构变化再增加显式 migration。[当前数据库 helper](../../server/utils/db.ts)
 
@@ -154,9 +154,9 @@ SQLite 支持多个并发读事务，但同一数据库只有一个并发写事�
 
 WAL 不是 Nitro database API 自动承诺的默认设计；若决定通过 `PRAGMA journal_mode=WAL` 使用它，SQLite 会在数据库旁维护 `-wal`，通常还会有 `-shm`。官方明确说 WAL 属于数据库的持久状态：复制或移动数据库时把主文件与 WAL 分开可能丢失已提交事务或造成损坏。[SQLite WAL](https://www2.sqlite.org/wal.html)、[SQLite WAL file format](https://sqlite.org/walformat.html)、[SQLite PRAGMA `journal_mode`](https://sqlite.org/pragma.html)
 
-生产备份不要在服务仍可能写入时盲目 `cp .data/db.sqlite backup.sqlite`。SQLite 官方指出，在线备份 API 能以 snapshot 方式复制 live database，并缩短对写入者的阻塞；在包含该 API 的 Node 版本中，Node 原生层也暴露了 `sqlite.backup()`。若采用“停服务后复制”的简单策略，则应确保连接已关闭，并把同目录的 journal/WAL 状态一起纳入运维方案。[SQLite Online Backup API](https://www.sqlite.org/backup.html)、[Node.js `sqlite.backup`](https://nodejs.org/api/sqlite.html)
+生产备份不要在服务仍可能写入时盲目复制本项目的 `.data/feed-time.sqlite`。SQLite 官方指出，在线备份 API 能以 snapshot 方式复制 live database，并缩短对写入者的阻塞；在包含该 API 的 Node 版本中，Node 原生层也暴露了 `sqlite.backup()`。若采用“停服务后复制”的简单策略，则应确保连接已关闭，并把同目录的 journal/WAL 状态一起纳入运维方案。[SQLite Online Backup API](https://www.sqlite.org/backup.html)、[Node.js `sqlite.backup`](https://nodejs.org/api/sqlite.html)
 
-由 Nitro 默认路径 `.data/db.sqlite` 和 Node 生产输出 `.output/` 可以推出一个部署约束：`.data/` 是运行时可写数据，不应被当作构建产物或 `public/` 静态资源；生产进程的工作目录/路径配置必须稳定，数据库目录必须可写且要放在持久化备份范围内。这是对官方路径和输出布局的部署推论，而非 Nitro 自动替你完成的持久卷配置。[Nitro Database](https://nitro.build/docs/database)、[Nitro Node.js runtime](https://nitro.build/deploy/runtimes/node)、[Nitro Assets](https://nitro.build/docs/assets)
+由本项目运行时路径 `.data/feed-time.sqlite` 和 Node 生产输出 `.output/` 可以推出一个部署约束：`.data/` 是运行时可写数据，不应被当作构建产物或 `public/` 静态资源；生产进程的工作目录/路径配置必须稳定，数据库目录必须可写且要放在持久化备份范围内。这是对官方路径和输出布局的部署推论，而非 Nitro 自动替你完成的持久卷配置。[Nitro Database](https://nitro.build/docs/database)、[Nitro Node.js runtime](https://nitro.build/deploy/runtimes/node)、[Nitro Assets](https://nitro.build/docs/assets)
 
 ### 5.4 运行时选择
 

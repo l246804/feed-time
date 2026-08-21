@@ -163,6 +163,13 @@ describe("统计 API", () => {
     expect(day18.temperatureCount).toBe(1);
     expect(daily.data.recentTemperatures[0].celsius).toBe(36.8);
 
+    const shanghaiDaily = await getJson(
+      testServer.base,
+      `/api/stats?householdId=${householdId}&babyId=${babyId}&granularity=day&timeZone=Asia%2FShanghai`,
+    );
+    expect(shanghaiDaily.data.stats).toHaveLength(1);
+    expect(shanghaiDaily.data.stats[0].bucket).toBe("2026-08-18");
+
     const weekly = await getJson(
       testServer.base,
       `/api/stats?householdId=${householdId}&babyId=${babyId}&granularity=week`,
@@ -171,5 +178,42 @@ describe("统计 API", () => {
     expect(weekly.data.stats).toHaveLength(1);
     expect(weekly.data.stats[0].formulaMl).toBe(50);
     expect(weekly.data.stats[0].feedCount).toBe(2);
+  });
+
+  it("平均喂养间隔只使用喂养记录", async () => {
+    await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      caregiverId,
+      type: "feed",
+      occurredAt: "2026-08-19T08:00:00.000Z",
+      data: { formulaMl: 20 },
+    });
+    await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      caregiverId,
+      type: "diaper",
+      occurredAt: "2026-08-19T08:30:00.000Z",
+      data: { urineAmount: "medium" },
+    });
+    await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      caregiverId,
+      type: "feed",
+      occurredAt: "2026-08-19T09:00:00.000Z",
+      data: { formulaMl: 30 },
+    });
+
+    const response = await getJson(
+      testServer.base,
+      `/api/stats?householdId=${householdId}&babyId=${babyId}&granularity=day&from=2026-08-19T00%3A00%3A00.000Z&to=2026-08-20T00%3A00%3A00.000Z`,
+    );
+    expect(response.status).toBe(200);
+    const day19 = response.data.stats.find(
+      (bucket: { bucket: string }) => bucket.bucket === "2026-08-19",
+    );
+    expect(day19.avgIntervalMinutes).toBe(60);
   });
 });

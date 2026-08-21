@@ -1010,6 +1010,23 @@ button:disabled {
   font-size: 0.8rem;
 }
 
+.version-row-primary {
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.version-row-primary > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.version-row-primary > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .version-row > span:last-child {
   color: var(--muted);
   font-size: 0.72rem;

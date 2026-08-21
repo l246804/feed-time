@@ -37,5 +37,8 @@
       "version": "11.22.0",
       "onFail": "download"
     }
+  },
+  "engines": {
+    "node": "^22.18.0 || >=24.11.0"
   }
 }

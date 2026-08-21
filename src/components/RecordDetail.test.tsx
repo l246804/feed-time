@@ -103,6 +103,7 @@ describe("记录详情", () => {
 
     expect(screen.getByText("当前备注")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: /v1/ })).toBeTruthy());
+    expect(screen.getByRole("button", { name: /v1.*备注：旧备注/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /v1/ }));
     expect(screen.getByText("旧备注")).toBeTruthy();
   });

@@ -425,9 +425,15 @@ export default function App() {
   }
 
   function replaceRecord(nextRecord: RecordItem): void {
-    setRecords((current) =>
-      current.map((record) => (record.id === nextRecord.id ? nextRecord : record)),
-    );
+    setRecords((current) => {
+      if (nextRecord.status === "voided" && !showVoided) {
+        return current.filter((record) => record.id !== nextRecord.id);
+      }
+      const exists = current.some((record) => record.id === nextRecord.id);
+      return exists
+        ? current.map((record) => (record.id === nextRecord.id ? nextRecord : record))
+        : [nextRecord, ...current];
+    });
     setSelectedRecord(nextRecord);
   }
 
@@ -564,6 +570,7 @@ export default function App() {
                     </Drawer.Close>
                   </div>
                   <RecordEditor
+                    key={editorOpen ? "new-record-open" : "new-record-closed"}
                     babyId={babyId}
                     config={config}
                     onCancel={() => setEditorOpen(false)}
