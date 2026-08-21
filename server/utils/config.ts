@@ -67,13 +67,6 @@ export const DEFAULT_DICTIONARIES: Record<DictionaryKind, DefaultItem[]> = {
   special_event: [{ itemKey: "other", label: "其他", isDefault: true }],
 };
 
-const DICTIONARY_FIELDS: Record<DictionaryKind, readonly string[]> = {
-  diaper_amount: ["urineAmount", "stoolAmount"],
-  diaper_shape: ["stoolShape"],
-  diaper_color: ["stoolColor"],
-  special_event: ["eventType"],
-};
-
 interface ConfigRow {
   household_id: string;
   ml_step: number;
@@ -339,42 +332,30 @@ export async function updateDictionaryItem(
 
 export async function deleteDictionaryItem(householdId: string, id: string): Promise<void> {
   await ensureHouseholdConfig(householdId);
-  const existing = rowsOf<DictionaryRow>(
-    await getDb().sql`
-    SELECT id, kind, item_key, label, sort_order, enabled, is_default
-    FROM dictionary_item WHERE id = ${id} AND household_id = ${householdId} LIMIT 1
-  `,
-  )[0];
-  if (!existing) throwNotFound("字典项不存在");
-  const referencedRows = rowsOf<{ data_json: string }>(
-    await getDb().sql`
-      SELECT v.data_json
-      FROM record_revision v
-      JOIN record r ON r.id = v.record_id
-      WHERE r.household_id = ${householdId}
-    `,
-  );
-  const referenced = referencedRows.some((row) => {
-    const data = JSON.parse(row.data_json) as Record<string, unknown>;
-    return DICTIONARY_FIELDS[existing.kind as DictionaryKind].some(
-      (field) => data[field] === existing.item_key || data[field] === existing.label,
-    );
-  });
-  if (referenced) {
-    throw createError({ statusCode: 409, statusMessage: "已被历史记录引用，不能删除，请先停用" });
-  }
-  const remaining = rowsOf<{ id: string }>(
-    await getDb().sql`
-    SELECT id FROM dictionary_item
-    WHERE household_id = ${householdId} AND kind = ${existing.kind} AND id <> ${id} AND enabled = 1
-    ORDER BY sort_order ASC, id ASC
-  `,
-  );
-  if (remaining.length === 0) {
-    throw createError({ statusCode: 409, statusMessage: "每类字典至少保留一个启用项" });
-  }
   await withTransaction(async (db) => {
-    await db.sql`DELETE FROM dictionary_item WHERE id = ${id} AND household_id = ${householdId}`;
+    const existing = rowsOf<DictionaryRow>(
+      await db.sql`
+        SELECT id, kind, item_key, label, sort_order, enabled, is_default
+        FROM dictionary_item WHERE id = ${id} AND household_id = ${householdId} LIMIT 1
+      `,
+    )[0];
+    if (!existing) throwNotFound("字典项不存在");
+    const remaining = rowsOf<{ id: string }>(
+      await db.sql`
+        SELECT id FROM dictionary_item
+        WHERE household_id = ${householdId} AND kind = ${existing.kind}
+          AND id <> ${id} AND enabled = 1
+        ORDER BY sort_order ASC, id ASC
+      `,
+    );
+    if (remaining.length === 0) {
+      throw createError({ statusCode: 409, statusMessage: "每类字典至少保留一个启用项" });
+    }
+    await db.sql`
+      UPDATE dictionary_item
+      SET enabled = 0, is_default = 0, updated_at = ${new Date().toISOString()}
+      WHERE id = ${id} AND household_id = ${householdId}
+    `;
     if (existing.is_default === 1) {
       await db.sql`
         UPDATE dictionary_item SET is_default = 1, updated_at = ${new Date().toISOString()}

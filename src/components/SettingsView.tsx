@@ -1,13 +1,7 @@
 import { Button } from "@base-ui/react/button";
 import { NumberField } from "@base-ui/react/number-field";
 import { useEffect, useMemo, useState } from "react";
-import {
-  addDictionaryItem,
-  ApiError,
-  deleteDictionaryItem,
-  updateConfig,
-  updateDictionaryItem,
-} from "../api";
+import { addDictionaryItem, ApiError, updateConfig, updateDictionaryItem } from "../api";
 import type { DictionaryItem, DictionaryKind, HouseholdConfig, Session } from "../types/app";
 
 const dictionaryLabels: Record<DictionaryKind, string> = {
@@ -147,22 +141,6 @@ export default function SettingsView({
       const next = await updateDictionaryItem(session.householdId, item.id, { [key]: !item[key] });
       onConfigChange(next);
       setMessage("字典已保存");
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function removeItem(item: DictionaryItem): Promise<void> {
-    if (!window.confirm(`确定删除“${item.label}”吗？`)) return;
-    setSaving(true);
-    setError("");
-    setMessage("");
-    try {
-      const next = await deleteDictionaryItem(session.householdId, item.id);
-      onConfigChange(next);
-      setMessage("字典已删除");
     } catch (cause) {
       showError(cause);
     } finally {
@@ -317,15 +295,6 @@ export default function SettingsView({
                             <span aria-hidden="true" className="i-lucide-star" />
                           </Button>
                         )}
-                        <Button
-                          aria-label={`删除${item.label}`}
-                          className="icon-button danger-button"
-                          disabled={saving}
-                          onClick={() => void removeItem(item)}
-                          type="button"
-                        >
-                          <span aria-hidden="true" className="i-lucide-trash-2" />
-                        </Button>
                       </div>
                     </div>
                   );

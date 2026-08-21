@@ -159,6 +159,7 @@ describe("统一记录 API", () => {
       undefined,
       "DELETE",
     );
+    const afterDelete = await getJson(testServer.base, `/api/config?householdId=${householdId}`);
     const addedDisabled = await postJson(testServer.base, "/api/dictionary", {
       householdId,
       kind: "diaper_amount",
@@ -196,7 +197,12 @@ describe("统一记录 API", () => {
     expect(created.status).toBe(200);
     expect(firstEdit.status).toBe(200);
     expect(disabled.status).toBe(200);
-    expect(deleteReferenced.status).toBe(409);
+    expect(deleteReferenced.status).toBe(200);
+    expect(
+      afterDelete.data.config.dictionaries.diaper_amount.find(
+        (item: { id: string }) => item.id === large.id,
+      ).enabled,
+    ).toBe(false);
     expect(edited.status).toBe(200);
     expect(edited.data.record.version).toBe(3);
     expect(edited.data.record.data.urineAmount).toBe("large");
