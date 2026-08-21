@@ -95,7 +95,7 @@ Vite+ 推荐把测试配置放在 `vite.config.ts` 的 `test` 块，不推荐再
 | `@vitejs/plugin-react` 当前 official metadata | `^20.19.0 \|\| >=22.12.0`。[plugin-react package.json](https://raw.githubusercontent.com/vitejs/vite-plugin-react/main/packages/plugin-react/package.json)                                                                                                                          |
 | Vite+ `0.2.9` CLI/core                        | `^20.19.0 \|\| ^22.18.0 \|\| >=24.11.0`。[Vite+ CLI package.json](https://raw.githubusercontent.com/voidzero-dev/vite-plus/v0.2.9/packages/cli/package.json)、[Vite+ core package.json](https://raw.githubusercontent.com/voidzero-dev/vite-plus/v0.2.9/packages/core/package.json) |
 
-因此，若采用本仓库当前的 Vite+ `0.2.9`，有效工具链基线取上述交集：Node `^20.19.0`，或 `^22.18.0`，或 `>=24.11.0`。这是版本交集推导，不是 React 自身的最低 Node 要求；升级 Vite+ 后必须重新读取其 package metadata 和 `vp toolchain`。
+因此，若只看本仓库当前的 Vite+ `0.2.9` 工具链，版本交集是 Node `^20.19.0`、`^22.18.0` 或 `>=24.11.0`。本仓库实际应用还启用了 Nitro 的 SQLite connector，应用运行时基线已在 `package.json` 的 `engines.node` 收窄为 `^22.18.0 || >=24.11.0`。这是版本交集推导，不是 React 自身的最低 Node 要求；升级 Vite+ 或 Nitro 后必须重新读取其 package metadata 和 `vp toolchain`。
 
 Vite 官方文档还要求 Vite 8 的 Node `20.19+` 或 `22.12+`，开发时假定现代浏览器，生产构建默认面向 Baseline Widely Available 浏览器；若产品需要更老浏览器，应另行评估 `build.target` 或官方 legacy 插件。[Vite Getting Started](https://vite.dev/guide/)、[Vite Plugins](https://vite.dev/plugins/)
 

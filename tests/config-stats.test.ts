@@ -216,4 +216,33 @@ describe("统计 API", () => {
     );
     expect(day19.avgIntervalMinutes).toBe(60);
   });
+
+  it("按请求时区计算跨周自然日", async () => {
+    await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      caregiverId,
+      type: "feed",
+      occurredAt: "2026-08-23T15:30:00.000Z",
+      data: { formulaMl: 20 },
+    });
+    await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      caregiverId,
+      type: "feed",
+      occurredAt: "2026-08-23T16:30:00.000Z",
+      data: { formulaMl: 30 },
+    });
+
+    const response = await getJson(
+      testServer.base,
+      `/api/stats?householdId=${householdId}&babyId=${babyId}&granularity=week&timeZone=Asia%2FShanghai&from=2026-08-23T00%3A00%3A00.000Z&to=2026-08-25T00%3A00%3A00.000Z`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.data.stats.map((bucket: { bucket: string }) => bucket.bucket)).toEqual([
+      "2026-W34",
+      "2026-W35",
+    ]);
+  });
 });
