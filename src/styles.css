@@ -1,14 +1,243 @@
-/* 原生控件（输入框、滚动条）跟随深浅色 */
-html {
+:root {
   color-scheme: light;
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: #1f2937;
+  background: #f7f8fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
 }
 
-html.dark {
+:root.dark {
   color-scheme: dark;
+  color: #e5e7eb;
+  background: #111827;
 }
 
-/* 页面底色跟随 Varlet 主题（浅色/深色由 --color-surface-container 切换） */
-.page {
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
   min-height: 100vh;
-  background: var(--color-surface-container);
+  background: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid rgb(79 124 255 / 35%);
+  outline-offset: 2px;
+}
+
+.app-shell {
+  min-height: 100vh;
+  background: #f7f8fb;
+}
+
+:root.dark .app-shell {
+  background: #111827;
+}
+
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.5rem;
+  padding: 0.5rem max(1rem, env(safe-area-inset-left)) 0.5rem max(1rem, env(safe-area-inset-right));
+  border-bottom: 1px solid #e5e7eb;
+  background: rgb(255 255 255 / 86%);
+  backdrop-filter: blur(12px);
+}
+
+:root.dark .top-bar {
+  border-color: #374151;
+  background: rgb(17 24 39 / 86%);
+}
+
+.brand,
+.top-actions,
+.icon-button,
+.primary-button,
+.starter-card {
+  display: inline-flex;
+  align-items: center;
+}
+
+.brand {
+  gap: 0.5rem;
+  color: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brand-icon {
+  color: #4f7cff;
+  font-size: 1.25rem;
+}
+
+.top-actions {
+  gap: 0.25rem;
+}
+
+.icon-button {
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.75rem;
+  color: #6b7280;
+  background: transparent;
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  color: #4f7cff;
+  background: #eef2ff;
+}
+
+:root.dark .icon-button:hover {
+  background: #1f2937;
+}
+
+.app-content {
+  width: min(100% - 2rem, 52rem);
+  margin: 0 auto;
+  padding: 2.5rem 0 4rem;
+}
+
+.welcome-panel {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 1.5rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 1.25rem;
+  background: #fff;
+  box-shadow: 0 12px 36px rgb(31 41 55 / 6%);
+}
+
+:root.dark .welcome-panel {
+  border-color: #374151;
+  background: #1f2937;
+  box-shadow: none;
+}
+
+.eyebrow {
+  margin: 0 0 0.5rem;
+  color: #4f7cff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 4vw, 1.8rem);
+  line-height: 1.2;
+}
+
+.muted-text,
+.starter-card small {
+  color: #6b7280;
+}
+
+.muted-text {
+  margin: 0.65rem 0 0;
+  font-size: 0.9rem;
+}
+
+.primary-button {
+  flex: none;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.6rem 0.9rem;
+  border: 0;
+  border-radius: 0.75rem;
+  color: #fff;
+  background: #4f7cff;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.primary-button:hover {
+  background: #3f68dc;
+}
+
+.starter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.starter-card {
+  gap: 0.8rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  color: inherit;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+:root.dark .starter-card {
+  border-color: #374151;
+  background: #1f2937;
+}
+
+.starter-card:hover {
+  border-color: #9db2ff;
+}
+
+.starter-card > span:first-child {
+  flex: none;
+  color: #4f7cff;
+  font-size: 1.25rem;
+}
+
+.starter-card span:last-child {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.starter-card strong {
+  font-size: 0.9rem;
+}
+
+.starter-card small {
+  font-size: 0.75rem;
+}
+
+@media (max-width: 540px) {
+  .app-content {
+    width: min(100% - 1rem, 52rem);
+    padding-top: 1.5rem;
+  }
+
+  .welcome-panel {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .primary-button {
+    justify-content: center;
+  }
 }

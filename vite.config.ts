@@ -1,9 +1,6 @@
-import vue from "@vitejs/plugin-vue";
-import { VarletImportResolver } from "@varlet/import-resolver";
+import react from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import unocss from "unocss/vite";
-import vueRouter from "vue-router/vite";
-import Components from "unplugin-vue-components/vite";
 import { defineConfig } from "vite-plus";
 import { unocssBuildCss } from "./vite/unocss-build-css";
 
@@ -28,19 +25,11 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
   },
   plugins: [
-    vueRouter({
-      dts: "src/types/typed-router.d.ts",
-    }),
-    // ⚠️ Vue 必须放在 vueRouter 之后
-    vue(),
+    react(),
     unocss(),
     unocssBuildCss(),
-    Components({
-      resolvers: [VarletImportResolver()],
-      dts: "src/types/components.d.ts",
-    }),
     nitro({
-      serverDir: "./",
+      serverDir: "./server",
       experimental: { database: true },
       database: {
         default: {
@@ -51,7 +40,8 @@ export default defineConfig({
     }),
   ],
   test: {
-    include: ["tests/**/*.test.ts", "src/**/*.test.ts"],
+    include: ["tests/**/*.test.ts", "src/**/*.test.ts", "src/**/*.test.tsx"],
+    environment: "node",
     hookTimeout: 120_000,
     globalSetup: ["tests/helpers/global-setup.ts"],
   },

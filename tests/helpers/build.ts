@@ -18,7 +18,7 @@ function newestMtime(dir: string): number {
 function needsRebuild(): boolean {
   if (!existsSync(OUTPUT_ENTRY)) return true;
   const outMtime = statSync(OUTPUT_ENTRY).mtimeMs;
-  return ["src", "routes", "utils", "vite.config.ts", "uno.config.ts"].some((p) => {
+  return ["src", "server", "vite.config.ts", "uno.config.ts"].some((p) => {
     if (!existsSync(p)) return false;
     const mtime = statSync(p).isDirectory() ? newestMtime(p) : statSync(p).mtimeMs;
     return mtime > outMtime;

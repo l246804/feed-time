@@ -193,7 +193,7 @@ function switchCurrentBaby(id: string): void {
       <template #left>
         <div class="i-local-bottle text-2xl text-blue-600" aria-hidden="true" />
       </template>
-      <template #default>喂时</template>
+      <template #default>喂养时光</template>
       <template #right>
         <div class="flex items-center gap-2">
           <div v-if="babies.length > 0" class="w-28">
