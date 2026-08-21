@@ -521,11 +521,15 @@ button:disabled {
   background: #fff0f2;
 }
 
-.record-summary,
-.record-note {
+.record-summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.record-note {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .record-summary {

@@ -67,6 +67,13 @@ export const DEFAULT_DICTIONARIES: Record<DictionaryKind, DefaultItem[]> = {
   special_event: [{ itemKey: "other", label: "其他", isDefault: true }],
 };
 
+const DICTIONARY_FIELDS: Record<DictionaryKind, readonly string[]> = {
+  diaper_amount: ["urineAmount", "stoolAmount"],
+  diaper_shape: ["stoolShape"],
+  diaper_color: ["stoolColor"],
+  special_event: ["eventType"],
+};
+
 interface ConfigRow {
   household_id: string;
   ml_step: number;
@@ -339,6 +346,23 @@ export async function deleteDictionaryItem(householdId: string, id: string): Pro
   `,
   )[0];
   if (!existing) throwNotFound("字典项不存在");
+  const referencedRows = rowsOf<{ data_json: string }>(
+    await getDb().sql`
+      SELECT v.data_json
+      FROM record_revision v
+      JOIN record r ON r.id = v.record_id
+      WHERE r.household_id = ${householdId}
+    `,
+  );
+  const referenced = referencedRows.some((row) => {
+    const data = JSON.parse(row.data_json) as Record<string, unknown>;
+    return DICTIONARY_FIELDS[existing.kind as DictionaryKind].some(
+      (field) => data[field] === existing.item_key || data[field] === existing.label,
+    );
+  });
+  if (referenced) {
+    throw createError({ statusCode: 409, statusMessage: "已被历史记录引用，不能删除，请先停用" });
+  }
   const remaining = rowsOf<{ id: string }>(
     await getDb().sql`
     SELECT id FROM dictionary_item

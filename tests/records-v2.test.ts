@@ -153,6 +153,12 @@ describe("统一记录 API", () => {
       { householdId, enabled: false },
       "PATCH",
     );
+    const deleteReferenced = await sendJson(
+      testServer.base,
+      `/api/dictionary/${large.id}?householdId=${householdId}`,
+      undefined,
+      "DELETE",
+    );
     const addedDisabled = await postJson(testServer.base, "/api/dictionary", {
       householdId,
       kind: "diaper_amount",
@@ -190,6 +196,7 @@ describe("统一记录 API", () => {
     expect(created.status).toBe(200);
     expect(firstEdit.status).toBe(200);
     expect(disabled.status).toBe(200);
+    expect(deleteReferenced.status).toBe(409);
     expect(edited.status).toBe(200);
     expect(edited.data.record.version).toBe(3);
     expect(edited.data.record.data.urineAmount).toBe("large");
