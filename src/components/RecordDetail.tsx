@@ -3,7 +3,7 @@ import { Drawer } from "@base-ui/react/drawer";
 import { Button } from "@base-ui/react/button";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, fetchRecordVersions, setRecordStatus } from "../api";
-import { formatDay, formatTime } from "../domain/timeline";
+import { formatDateTime, formatTime } from "../domain/timeline";
 import RecordEditor from "./RecordEditor";
 import { recordSummary } from "./RecordTimeline";
 import type {
@@ -104,7 +104,7 @@ function DetailContent({
           <div>
             <strong>{typeLabels[type]}</strong>
             <time dateTime={occurredAt}>
-              {formatDay(occurredAt.slice(0, 10))} {formatTime(occurredAt)}
+              {formatDateTime(occurredAt)} {formatTime(occurredAt)}
             </time>
           </div>
           {record.status === "voided" && !snapshot && (
@@ -268,7 +268,7 @@ export default function RecordDetail({
                             <span>
                               <strong>v{version.snapshot.version}</strong>
                               <small>
-                                {formatDay(version.snapshot.occurredAt.slice(0, 10))}{" "}
+                                {formatDateTime(version.snapshot.occurredAt)}{" "}
                                 {formatTime(version.snapshot.occurredAt)}
                               </small>
                             </span>

@@ -12,6 +12,7 @@ const session: Session = {
   inviteCode: "ABC123",
   caregiverId: "caregiver",
   caregiverNickname: "妈妈",
+  sessionToken: "session-token",
 };
 
 const config: HouseholdConfig = {

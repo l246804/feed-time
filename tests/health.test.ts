@@ -20,7 +20,7 @@ describe("生产服务冒烟", () => {
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.service).toBe("feed-time");
-    expect(body.schemaVersion).toBe("0001-canonical-schema");
+    expect(body.schemaVersion).toBe("0002-caregiver-sessions");
   });
 
   it("页面可用且 React 与 UnoCSS 资源已链接并生效", async () => {

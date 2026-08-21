@@ -1,5 +1,6 @@
 import { createError, getQuery } from "h3";
 import { defineHandler } from "nitro";
+import { requireHouseholdSession } from "../../utils/auth";
 import { listRecords, parseRecordQueryTime, validateRecordType } from "../../utils/records";
 import { requireText } from "../../utils/validation";
 
@@ -11,10 +12,12 @@ function includeVoidedValue(value: unknown): boolean {
 
 export default defineHandler(async (event) => {
   const query = getQuery(event);
+  const householdId = requireText(query.householdId, "householdId");
+  await requireHouseholdSession(event, householdId);
   const type = query.type ? validateRecordType(query.type) : undefined;
   return {
     records: await listRecords({
-      householdId: requireText(query.householdId, "householdId"),
+      householdId,
       babyId: requireText(query.babyId, "babyId"),
       from: parseRecordQueryTime(query.from, "开始时间"),
       to: parseRecordQueryTime(query.to, "结束时间"),

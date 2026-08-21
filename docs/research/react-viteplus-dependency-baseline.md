@@ -19,7 +19,7 @@
 - [vite.config.ts](../../vite.config.ts) 已从 `vite-plus` 导入 `defineConfig`，同时使用标准 Vite 插件和 Vite+ 的 `test`、`lint`、`fmt`、`staged` 配置。
 - [pnpm-workspace.yaml](../../pnpm-workspace.yaml) 将 `vite` catalog 指向 `npm:@voidzero-dev/vite-plus-core@0.2.9`，并将 `vite` override 指向该 catalog；[package.json](../../package.json) 通过 `devEngines.packageManager` 声明 pnpm `11.22.0`。
 - 本地只读命令 `vp toolchain --json` 报告：`vite-plus 0.2.9`、Vite `8.2.1`、Rolldown `1.2.3`、Vitest `4.1.10`、Oxfmt `0.62.0`、Oxlint `1.77.0`、tsdown `0.22.14`。Vite+ `0.2.9` 的官方 package metadata 也声明了 Vite/Rolldown/tsdown 的捆绑版本；[Vite+ CLI package.json](https://raw.githubusercontent.com/voidzero-dev/vite-plus/v0.2.9/packages/cli/package.json)、[Vite+ core package.json](https://raw.githubusercontent.com/voidzero-dev/vite-plus/v0.2.9/packages/core/package.json)
-- 仓库没有 `.node-version`、`.nvmrc`、`engines.node` 或 `devEngines.runtime`。因此不要把当前 shell 的 Node 版本当作项目契约；若要固定运行时，应另行选择 Vite+ 支持的声明方式。Vite+ 的解析优先级是 `.node-version`、`devEngines.runtime`、`engines.node`、`.nvmrc`。[Vite+ Environment](https://viteplus.dev/guide/env)
+- 仓库没有 `.node-version`、`.nvmrc` 或 `devEngines.runtime`，但已在 `package.json` 的 `engines.node` 固定应用运行时为 `^22.18.0 || >=24.11.0`；不要把当前 shell 的 Node 版本当作项目契约。Vite+ 的解析优先级是 `.node-version`、`devEngines.runtime`、`engines.node`、`.nvmrc`。[Vite+ Environment](https://viteplus.dev/guide/env)
 
 ## 官方集成方式
 

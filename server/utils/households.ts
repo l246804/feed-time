@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { createError } from "h3";
+import { createCaregiverSession } from "./auth";
 import { seedHouseholdConfig } from "./config";
 import { ensureSchema, getDb, withTransaction } from "./db";
 import { throwNotFound } from "./validation";
@@ -9,7 +10,7 @@ const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function randomInviteCode(): string {
   let code = "";
   for (let index = 0; index < 6; index += 1) {
-    code += INVITE_ALPHABET[Math.floor(Math.random() * INVITE_ALPHABET.length)];
+    code += INVITE_ALPHABET[randomInt(INVITE_ALPHABET.length)];
   }
   return code;
 }
@@ -28,11 +29,13 @@ export interface CaregiverSummary {
 export interface CreatedHousehold {
   household: HouseholdSummary & { inviteCode: string };
   caregiver: CaregiverSummary;
+  sessionToken: string;
 }
 
 export interface JoinedHousehold {
   household: HouseholdSummary;
   caregiver: CaregiverSummary;
+  sessionToken: string;
 }
 
 interface HouseholdRow {
@@ -80,9 +83,11 @@ export async function createHousehold(name: string, nickname: string): Promise<C
     await seedHouseholdConfig(db, householdId, now);
   });
 
+  const sessionToken = await createCaregiverSession(householdId, caregiverId);
   return {
     household: { id: householdId, name, inviteCode },
     caregiver: { id: caregiverId, nickname },
+    sessionToken,
   };
 }
 
@@ -100,7 +105,8 @@ export async function joinHousehold(code: string, nickname: string): Promise<Joi
     INSERT INTO caregiver (id, household_id, nickname, created_at)
     VALUES (${caregiver.id}, ${household.id}, ${nickname}, ${new Date().toISOString()})
   `;
-  return { household, caregiver };
+  const sessionToken = await createCaregiverSession(household.id, caregiver.id);
+  return { household, caregiver, sessionToken };
 }
 
 export async function getHousehold(householdId: string): Promise<HouseholdSummary> {

@@ -54,6 +54,7 @@ describe("React 应用引导", () => {
         special_event: [],
       },
     };
+    let babyCount = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const path =
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -62,13 +63,19 @@ describe("React 应用引导", () => {
           JSON.stringify({
             household: { id: "household", name: "团团家", inviteCode: "ABC123" },
             caregiver: { id: "caregiver", nickname: "妈妈" },
+            sessionToken: "session-token",
           }),
         );
       }
       if (path.startsWith("/api/config?")) return new Response(JSON.stringify({ config }));
       if (path.startsWith("/api/babies?")) return new Response(JSON.stringify({ babies: [] }));
       if (path === "/api/babies") {
-        return new Response(JSON.stringify({ baby: { id: "baby", name: "团团" } }));
+        babyCount += 1;
+        return new Response(
+          JSON.stringify({
+            baby: { id: `baby-${babyCount}`, name: babyCount === 1 ? "团团" : "圆圆" },
+          }),
+        );
       }
       if (path.startsWith("/api/records?")) return new Response(JSON.stringify({ records: [] }));
       throw new Error(`unexpected request: ${path}`);
@@ -83,6 +90,12 @@ describe("React 应用引导", () => {
     fireEvent.change(screen.getByLabelText("宝宝名称"), { target: { value: "团团" } });
     fireEvent.click(screen.getByRole("button", { name: "添加宝宝" }));
     await screen.findByRole("heading", { name: "记录时间线" });
+
+    fireEvent.click(screen.getByRole("button", { name: "添加宝宝" }));
+    await screen.findByRole("heading", { name: "添加宝宝" });
+    fireEvent.change(screen.getByLabelText("宝宝名称"), { target: { value: "圆圆" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    await screen.findByRole("option", { name: "圆圆" });
 
     fireEvent.click(screen.getByRole("button", { name: "新增记录" }));
     const type = screen.getByLabelText("记录类型") as HTMLSelectElement;

@@ -71,6 +71,14 @@ export function formatTime(value: string): string {
   return new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 }
 
+export function formatDateTime(value: string): string {
+  return new Date(value).toLocaleDateString("zh-CN", {
+    day: "numeric",
+    month: "long",
+    weekday: "short",
+  });
+}
+
 export function formatDay(day: string): string {
   const date = new Date(`${day}T12:00:00`);
   return date.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });

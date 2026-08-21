@@ -126,7 +126,7 @@ Nitro 的 connector 列表中，`sqlite` 是 Node.js built-in SQLite 的别名�
 - `new DatabaseSync(path[, options])` 创建文件或 `:memory:` 数据库连接；该类的 API 是同步执行的。
 - `database.exec()` 执行 SQL，`database.prepare()` 创建 prepared statement；statement 提供 `.run()`、`.get()`、`.all()`、`.iterate()` 等操作。
 - `enableForeignKeyConstraints` 可在连接创建时打开，Node 文档当前默认值为 `true`；`timeout` 是等待锁的 busy timeout，默认值为 `0`。
-- `database.createTagStore()` 可缓存 tagged prepared statements；`sqlite.backup()` 提供在线备份 API。Node 官方页面同时记录了它们的版本历史：TagStore 是较新的 Node 版本能力，`backup()` 在 Node 22.16.0 起可用；若把 Node ≥22.12 作为仓库兼容基线，使用这些可选底层 API 前仍应按实际 Node minor 版本验证。
+- `database.createTagStore()` 可缓存 tagged prepared statements；`sqlite.backup()` 提供在线备份 API。Node 官方页面同时记录了它们的版本历史：TagStore 是较新的 Node 版本能力，`backup()` 在 Node 22.16.0 起可用；本仓库 `engines.node` 的基线为 `^22.18.0 || >=24.11.0`，使用这些可选底层 API 前仍应按实际 Node minor 版本验证。
 
 Nitro 应用通常应优先使用 `useDatabase()` 的 db0 抽象，而不是在 route 中另开一个 `DatabaseSync` 连接；原生 API 主要用于理解 connector 的运行时限制或确实需要底层能力时。[Node.js `node:sqlite`](https://nodejs.org/api/sqlite.html)
 
@@ -190,7 +190,7 @@ node .output/server/index.mjs # Node production runtime
 
 在不修改本 ticket 范围之外文件的前提下，后续实现应明确以下决策：
 
-1. 保持 Node preset + Nitro experimental database + `connector: "sqlite"`，还是改用另一个 connector；若保持当前配置，CI、开发机和部署机统一 Node ≥22.12。
+1. 保持 Node preset + Nitro experimental database + `connector: "sqlite"`，还是改用另一个 connector；若保持当前配置，CI、开发机和部署机统一 `package.json` 声明的 Node `^22.18.0 || >=24.11.0`。
 2. 把一份 canonical DDL 作为新库 bootstrap；只做初次建表、索引、约束和必要的初始 seed，不做旧列探测、`ALTER TABLE`、旧数据复制或回填。
 3. 用共享 Promise/启动 gate 确保 schema 完成后才处理需要数据库的请求；把 schema bootstrap 失败视为启动/请求失败，不静默继续。
 4. 所有请求数据通过 `db.sql` 参数绑定或 prepared statement 进入 SQL；`db.exec` 仅用于可信的固定 schema SQL。

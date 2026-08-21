@@ -1,5 +1,6 @@
 import { createError, getRouterParam, readBody } from "h3";
 import { defineHandler } from "nitro";
+import { requireHouseholdSession } from "../../../../utils/auth";
 import { toggleRecordStatus, type RecordStatus } from "../../../../utils/records";
 import { asBody, optionalBoolean, requireText } from "../../../../utils/validation";
 
@@ -15,10 +16,12 @@ export default defineHandler(async (event) => {
   if (status !== "active" && status !== "voided") {
     throw createError({ statusCode: 400, statusMessage: "状态必须是 active 或 voided" });
   }
+  const householdId = requireText(body.householdId, "householdId");
+  await requireHouseholdSession(event, householdId);
   return {
     record: await toggleRecordStatus({
       id,
-      householdId: requireText(body.householdId, "householdId"),
+      householdId,
       status,
       expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
     }),

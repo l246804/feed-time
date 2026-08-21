@@ -25,6 +25,16 @@ CREATE TABLE IF NOT EXISTS caregiver (
   FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS caregiver_session (
+  id TEXT PRIMARY KEY,
+  household_id TEXT NOT NULL,
+  caregiver_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  FOREIGN KEY (caregiver_id) REFERENCES caregiver(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS baby (
   id TEXT PRIMARY KEY,
   household_id TEXT NOT NULL,
@@ -88,6 +98,8 @@ CREATE TABLE IF NOT EXISTS record_revision (
 );
 
 CREATE INDEX IF NOT EXISTS idx_caregiver_household ON caregiver(household_id);
+CREATE INDEX IF NOT EXISTS idx_caregiver_session_household ON caregiver_session(household_id);
+CREATE INDEX IF NOT EXISTS idx_caregiver_session_caregiver ON caregiver_session(caregiver_id);
 CREATE INDEX IF NOT EXISTS idx_baby_household ON baby(household_id);
 CREATE INDEX IF NOT EXISTS idx_dictionary_household_kind ON dictionary_item(household_id, kind, sort_order);
 CREATE INDEX IF NOT EXISTS idx_record_baby_occurred ON record(baby_id, occurred_at DESC);
@@ -95,7 +107,25 @@ CREATE INDEX IF NOT EXISTS idx_record_household_occurred ON record(household_id,
 CREATE INDEX IF NOT EXISTS idx_revision_record_version ON record_revision(record_id, version DESC);
 `;
 
-const MIGRATIONS = [{ version: "0001-canonical-schema", sql: CANONICAL_SCHEMA }];
+const SESSION_MIGRATION = `
+CREATE TABLE IF NOT EXISTS caregiver_session (
+  id TEXT PRIMARY KEY,
+  household_id TEXT NOT NULL,
+  caregiver_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  FOREIGN KEY (caregiver_id) REFERENCES caregiver(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_caregiver_session_household ON caregiver_session(household_id);
+CREATE INDEX IF NOT EXISTS idx_caregiver_session_caregiver ON caregiver_session(caregiver_id);
+`;
+
+const MIGRATIONS = [
+  { version: "0001-canonical-schema", sql: CANONICAL_SCHEMA },
+  { version: "0002-caregiver-sessions", sql: SESSION_MIGRATION },
+];
 
 async function initSchema(db: AppDatabase): Promise<void> {
   await db.exec("PRAGMA foreign_keys = ON");

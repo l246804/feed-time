@@ -70,6 +70,7 @@ export interface Session {
   inviteCode: string;
   caregiverId: string;
   caregiverNickname: string;
+  sessionToken: string;
 }
 
 export interface StatsBucket {

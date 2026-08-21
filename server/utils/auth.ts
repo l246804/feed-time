@@ -1,0 +1,110 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createError } from "h3";
+import { ensureSchema, getDb } from "./db";
+
+export interface HouseholdSession {
+  householdId: string;
+  caregiverId: string;
+}
+
+interface SessionRow {
+  household_id: string;
+  caregiver_id: string;
+}
+
+export interface RequestLike {
+  req: {
+    headers: Headers;
+  };
+}
+
+const JOIN_RATE_WINDOW_MS = 5 * 60_000;
+const JOIN_RATE_LIMIT = 10;
+const failedJoinAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function requestClientKey(event: RequestLike): string {
+  return (
+    event.req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    event.req.headers.get("cf-connecting-ip") ||
+    "unknown"
+  );
+}
+
+export function enforceJoinRateLimit(event: RequestLike): void {
+  const key = requestClientKey(event);
+  const current = failedJoinAttempts.get(key);
+  const now = Date.now();
+  if (!current || current.resetAt <= now) {
+    failedJoinAttempts.delete(key);
+    return;
+  }
+  if (current.count >= JOIN_RATE_LIMIT) {
+    throw createError({ statusCode: 429, statusMessage: "邀请码尝试次数过多，请稍后再试" });
+  }
+}
+
+export function recordFailedJoinAttempt(event: RequestLike): void {
+  const key = requestClientKey(event);
+  const now = Date.now();
+  const current = failedJoinAttempts.get(key);
+  if (!current || current.resetAt <= now) {
+    failedJoinAttempts.set(key, { count: 1, resetAt: now + JOIN_RATE_WINDOW_MS });
+    return;
+  }
+  current.count += 1;
+}
+
+export function clearJoinAttempts(event: RequestLike): void {
+  failedJoinAttempts.delete(requestClientKey(event));
+}
+
+function rowsOf<T>(result: unknown): T[] {
+  const rows = (result as { rows?: T[] } | undefined)?.rows;
+  return Array.isArray(rows) ? rows : [];
+}
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export async function createCaregiverSession(
+  householdId: string,
+  caregiverId: string,
+): Promise<string> {
+  await ensureSchema();
+  const token = randomBytes(32).toString("base64url");
+  await getDb().sql`
+    INSERT INTO caregiver_session
+      (id, household_id, caregiver_id, token_hash, created_at)
+    VALUES (${randomUUID()}, ${householdId}, ${caregiverId}, ${hashToken(token)}, ${new Date().toISOString()})
+  `;
+  return token;
+}
+
+export async function requireHouseholdSession(
+  event: RequestLike,
+  householdId: string,
+): Promise<HouseholdSession> {
+  const authorization = event.req.headers.get("authorization");
+  const token = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1];
+  if (!token) {
+    throw createError({ statusCode: 401, statusMessage: "请先建立家庭会话" });
+  }
+
+  await ensureSchema();
+  const session = rowsOf<SessionRow>(
+    await getDb().sql`
+      SELECT household_id, caregiver_id
+      FROM caregiver_session
+      WHERE token_hash = ${hashToken(token)}
+      LIMIT 1
+    `,
+  )[0];
+  if (!session) {
+    throw createError({ statusCode: 401, statusMessage: "家庭会话无效，请重新加入" });
+  }
+  if (session.household_id !== householdId) {
+    throw createError({ statusCode: 403, statusMessage: "无权访问该家庭" });
+  }
+  return { householdId: session.household_id, caregiverId: session.caregiver_id };
+}

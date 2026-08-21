@@ -1,7 +1,7 @@
 import { Button } from "@base-ui/react/button";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, fetchStats } from "../api";
-import { formatDay, formatTime } from "../domain/timeline";
+import { formatDateTime, formatDay, formatTime } from "../domain/timeline";
 import type { Baby, Session, StatsBucket, StatsResult } from "../types/app";
 
 function totalOf(stats: StatsBucket[], key: keyof StatsBucket): number {
@@ -168,7 +168,7 @@ export default function StatsView({ session, baby }: { session: Session; baby: B
                 {result.recentTemperatures.map((sample) => (
                   <div className="temperature-row" key={`${sample.occurredAt}-${sample.celsius}`}>
                     <time dateTime={sample.occurredAt}>
-                      {formatDay(sample.occurredAt.slice(0, 10))} {formatTime(sample.occurredAt)}
+                      {formatDateTime(sample.occurredAt)} {formatTime(sample.occurredAt)}
                     </time>
                     <strong>{sample.celsius} °C</strong>
                   </div>

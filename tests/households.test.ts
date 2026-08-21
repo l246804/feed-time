@@ -24,6 +24,7 @@ describe("家庭、宝宝与服务端配置", () => {
     expect(created.status).toBe(200);
     expect(created.data.household.inviteCode).toMatch(/^[A-Z2-9]{6}$/);
     expect(created.data.caregiver.nickname).toBe("妈妈");
+    expect(created.data.sessionToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(created.data.config.mlStep).toBe(5);
     expect(created.data.config.groupWindowMinutes).toBe(5);
     expect(created.data.config.dictionaries.diaper_amount[1].isDefault).toBe(true);
@@ -53,6 +54,10 @@ describe("家庭、宝宝与服务端配置", () => {
       testServer.base,
       `/api/babies?householdId=${second.data.household.id}`,
     );
+    const crossHousehold = await fetch(
+      `${testServer.base}/api/babies?householdId=${first.data.household.id}`,
+      { headers: { authorization: `Bearer ${second.data.sessionToken}` } },
+    );
     const joined = await postJson(testServer.base, "/api/households/join", {
       code: first.data.household.inviteCode,
       nickname: "爸爸",
@@ -63,6 +68,7 @@ describe("家庭、宝宝与服务端配置", () => {
       baby.data.baby.id,
     );
     expect(secondBabies.data.babies).toHaveLength(0);
+    expect(crossHousehold.status).toBe(403);
     expect(joined.status).toBe(200);
     expect(joined.data.household.id).toBe(first.data.household.id);
     expect(joined.data.caregiver.nickname).toBe("爸爸");
@@ -70,6 +76,6 @@ describe("家庭、宝宝与服务端配置", () => {
 
   it("不存在的家庭不能读取或创建配置", async () => {
     const response = await fetch(`${testServer.base}/api/config?householdId=missing`);
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(401);
   });
 });

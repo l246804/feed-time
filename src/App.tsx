@@ -1,4 +1,5 @@
 import { Button } from "@base-ui/react/button";
+import { Dialog } from "@base-ui/react/dialog";
 import { Drawer } from "@base-ui/react/drawer";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -60,6 +61,7 @@ function onboardingSession(
     inviteCode,
     caregiverId: result.caregiver.id,
     caregiverNickname: result.caregiver.nickname,
+    sessionToken: result.sessionToken,
   };
 }
 
@@ -240,6 +242,95 @@ function BabySetupView({
   );
 }
 
+function AddBabyDialog({
+  open,
+  onOpenChange,
+  onCreated,
+  session,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (baby: Baby) => void;
+  session: Session;
+}) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  function close(): void {
+    setName("");
+    setError("");
+    onOpenChange(false);
+  }
+
+  function handleOpenChange(nextOpen: boolean): void {
+    if (!nextOpen) {
+      setName("");
+      setError("");
+    }
+    onOpenChange(nextOpen);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      onCreated(await createBaby(session.householdId, name.trim()));
+      close();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "宝宝创建失败，请稍后重试");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={handleOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="dialog-backdrop" />
+        <Dialog.Viewport className="dialog-viewport">
+          <Dialog.Popup className="dialog-popup">
+            <Dialog.Title>添加宝宝</Dialog.Title>
+            <Dialog.Close className="icon-button dialog-close" aria-label="关闭添加宝宝">
+              <span aria-hidden="true" className="i-lucide-x" />
+            </Dialog.Close>
+            <p className="muted-text">添加后可以在顶部切换不同宝宝的记录。</p>
+            <form className="onboarding-form" onSubmit={(event) => void submit(event)}>
+              <div className="field-stack">
+                <label className="field-label" htmlFor="additional-baby-name">
+                  宝宝名称
+                </label>
+                <input
+                  autoFocus
+                  className="text-input"
+                  id="additional-baby-name"
+                  required
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </div>
+              {error && (
+                <p className="error-message" role="alert">
+                  {error}
+                </p>
+              )}
+              <div className="editor-actions">
+                <Button className="secondary-button" onClick={close} type="button">
+                  取消
+                </Button>
+                <Button className="primary-button" disabled={saving} type="submit">
+                  {saving ? "保存中…" : "添加"}
+                </Button>
+              </div>
+            </form>
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 function AppTopBar({
   session,
   babies,
@@ -247,6 +338,7 @@ function AppTopBar({
   view,
   theme,
   onBabyChange,
+  onAddBaby,
   onViewChange,
   onSignOut,
   onThemeChange,
@@ -257,6 +349,7 @@ function AppTopBar({
   view: AppView;
   theme: ThemeMode;
   onBabyChange: (id: string) => void;
+  onAddBaby: () => void;
   onViewChange: (view: AppView) => void;
   onSignOut: () => void;
   onThemeChange: () => void;
@@ -281,6 +374,10 @@ function AppTopBar({
               </option>
             ))}
           </select>
+          <Button aria-label="添加宝宝" className="nav-button" onClick={onAddBaby} type="button">
+            <span aria-hidden="true" className="i-lucide-user-round-plus" />
+            <span className="nav-button-label">添加宝宝</span>
+          </Button>
           <nav className="main-nav" aria-label="主导航">
             <Button
               className={view === "timeline" ? "nav-button nav-button-active" : "nav-button"}
@@ -336,6 +433,7 @@ export default function App() {
   const [records, setRecords] = useState<RecordItem[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<RecordItem | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [babyDialogOpen, setBabyDialogOpen] = useState(false);
   const [loadingContext, setLoadingContext] = useState(Boolean(session));
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [contextError, setContextError] = useState("");
@@ -422,6 +520,7 @@ export default function App() {
     setBabyId(null);
     setRecords([]);
     setSelectedRecord(null);
+    setBabyDialogOpen(false);
   }
 
   function replaceRecord(nextRecord: RecordItem): void {
@@ -452,6 +551,7 @@ export default function App() {
           babies={[]}
           babyId={null}
           onBabyChange={() => undefined}
+          onAddBaby={() => undefined}
           onSignOut={() => undefined}
           onThemeChange={() => setTheme(theme === "dark" ? "light" : "dark")}
           onViewChange={setView}
@@ -474,6 +574,7 @@ export default function App() {
           saveBabyId(nextBabyId);
           setSelectedRecord(null);
         }}
+        onAddBaby={() => setBabyDialogOpen(true)}
         onSignOut={signOut}
         onThemeChange={() => setTheme(theme === "dark" ? "light" : "dark")}
         onViewChange={setView}
@@ -596,6 +697,17 @@ export default function App() {
           session={session}
         />
       )}
+
+      <AddBabyDialog
+        onCreated={(baby) => {
+          setBabies((current) => [...current.filter((item) => item.id !== baby.id), baby]);
+          setBabyId(baby.id);
+          saveBabyId(baby.id);
+        }}
+        onOpenChange={setBabyDialogOpen}
+        open={babyDialogOpen}
+        session={session}
+      />
     </div>
   );
 }

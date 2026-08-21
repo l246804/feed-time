@@ -61,6 +61,13 @@ describe("统一记录 API", () => {
       type: "special_event",
       data: { eventType: "other" },
     });
+    const invalidDictionary = await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      caregiverId,
+      type: "special_event",
+      data: { eventType: "not-configured", note: "不应保存" },
+    });
     const special = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
@@ -77,6 +84,7 @@ describe("统一记录 API", () => {
     expect(diaper.status).toBe(200);
     expect(temperature.status).toBe(200);
     expect(invalidSpecial.status).toBe(400);
+    expect(invalidDictionary.status).toBe(400);
     expect(special.status).toBe(200);
   });
 

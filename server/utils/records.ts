@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createError } from "h3";
 import { getBaby } from "./babies";
-import { getHouseholdConfig } from "./config";
+import { getHouseholdConfig, type HouseholdConfig } from "./config";
 import { ensureSchema, getDb, withTransaction } from "./db";
 import { caregiverBelongsToHousehold, getCaregiver } from "./households";
 import {
@@ -143,7 +143,34 @@ function assertMlStep(value: number, step: number, label: string): number {
   return result;
 }
 
-export function validateRecordData(type: RecordType, value: unknown, mlStep: number): RecordData {
+const dictionaryKindByField = {
+  urineAmount: "diaper_amount",
+  stoolAmount: "diaper_amount",
+  stoolShape: "diaper_shape",
+  stoolColor: "diaper_color",
+  eventType: "special_event",
+} as const;
+
+function dictionaryItemKey(
+  value: string,
+  field: string,
+  dictionaries: HouseholdConfig["dictionaries"] | undefined,
+): string {
+  const kind = dictionaryKindByField[field as keyof typeof dictionaryKindByField];
+  if (!kind || !dictionaries) return value;
+  const item = dictionaries[kind].find(
+    (candidate) => candidate.enabled && (candidate.itemKey === value || candidate.label === value),
+  );
+  if (!item) throw createError({ statusCode: 400, statusMessage: `${field}不是有效的字典项` });
+  return item.itemKey;
+}
+
+export function validateRecordData(
+  type: RecordType,
+  value: unknown,
+  mlStep: number,
+  dictionaries?: HouseholdConfig["dictionaries"],
+): RecordData {
   const input = normaliseKeys(type, asRecordData(value));
   const result: RecordData = {};
   const note = optionalText(input.note, "备注");
@@ -172,7 +199,7 @@ export function validateRecordData(type: RecordType, value: unknown, mlStep: num
     ] as const;
     for (const [key, label] of diaperFields) {
       const text = optionalText(input[key], label);
-      if (text) result[key] = text;
+      if (text) result[key] = dictionaryItemKey(text, key, dictionaries);
     }
   }
 
@@ -185,7 +212,11 @@ export function validateRecordData(type: RecordType, value: unknown, mlStep: num
   }
 
   if (type === "special_event") {
-    result.eventType = requireText(input.eventType, "特殊事件类型");
+    result.eventType = dictionaryItemKey(
+      requireText(input.eventType, "特殊事件类型"),
+      "eventType",
+      dictionaries,
+    );
     if (!note) throw createError({ statusCode: 400, statusMessage: "特殊事件必须填写备注" });
   }
 
@@ -250,7 +281,7 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
   const occurredAt = input.occurredAt
     ? requireIsoTime(input.occurredAt, "发生时间")
     : new Date().toISOString();
-  const data = validateRecordData(input.type, input.data, config.mlStep);
+  const data = validateRecordData(input.type, input.data, config.mlStep, config.dictionaries);
   const now = new Date().toISOString();
   const id = randomUUID();
 
@@ -332,7 +363,7 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
   const occurredAt = input.occurredAt
     ? requireIsoTime(input.occurredAt, "发生时间")
     : current.occurredAt;
-  const data = validateRecordData(current.type, input.data, config.mlStep);
+  const data = validateRecordData(current.type, input.data, config.mlStep, config.dictionaries);
   const now = new Date().toISOString();
   const nextVersion = current.version + 1;
 

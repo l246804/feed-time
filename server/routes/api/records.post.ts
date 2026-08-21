@@ -1,15 +1,18 @@
 import { readBody } from "h3";
 import { defineHandler } from "nitro";
+import { requireHouseholdSession } from "../../utils/auth";
 import { createRecord, validateRecordType } from "../../utils/records";
 import { asBody, optionalIsoTime, requireText } from "../../utils/validation";
 
 export default defineHandler(async (event) => {
   const body = asBody(await readBody(event));
+  const householdId = requireText(body.householdId, "householdId");
+  const session = await requireHouseholdSession(event, householdId);
   return {
     record: await createRecord({
-      householdId: requireText(body.householdId, "householdId"),
+      householdId,
       babyId: requireText(body.babyId, "babyId"),
-      caregiverId: requireText(body.caregiverId, "caregiverId"),
+      caregiverId: session.caregiverId,
       type: validateRecordType(body.type),
       occurredAt: optionalIsoTime(body.occurredAt),
       data: body.data,

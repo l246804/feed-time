@@ -29,6 +29,10 @@ interface ApiErrorBody {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
+  const session = typeof window === "undefined" ? null : loadSession();
+  if (session?.sessionToken) {
+    headers.set("authorization", `Bearer ${session.sessionToken}`);
+  }
   if (init.body !== undefined && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
@@ -80,6 +84,7 @@ export async function createHousehold(
   household: { id: string; name: string; inviteCode: string };
   caregiver: { id: string; nickname: string };
   config: HouseholdConfig;
+  sessionToken: string;
 }> {
   return sendJson("/api/households", { name, nickname });
 }
@@ -91,6 +96,7 @@ export async function joinHousehold(
   household: { id: string; name: string };
   caregiver: { id: string; nickname: string };
   config: HouseholdConfig;
+  sessionToken: string;
 }> {
   return sendJson("/api/households/join", { code, nickname });
 }
@@ -223,7 +229,12 @@ export function loadSession(): Session | null {
   const value = window.localStorage.getItem("feedtime.session");
   if (!value) return null;
   try {
-    return JSON.parse(value) as Session;
+    const session = JSON.parse(value) as Partial<Session>;
+    if (typeof session.sessionToken !== "string" || session.sessionToken.length === 0) {
+      window.localStorage.removeItem("feedtime.session");
+      return null;
+    }
+    return session as Session;
   } catch {
     window.localStorage.removeItem("feedtime.session");
     return null;
