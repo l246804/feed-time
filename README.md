@@ -1,13 +1,13 @@
 # 喂养时光
 
-面向家庭照护者的宝宝喂养与照护记录应用：记录喂养、尿布、体温和特殊事件，按时间线查看历史，并提供基础统计。
+面向家庭照护者的宝宝日常记录应用：家庭可以动态定义记录类型及数值、文本、字典字段，按时间线查看历史，并自动汇总所有类型的次数和数值数据。
 
 ## 技术栈
 
 - 前端：React 19 + TypeScript + Base UI (`@base-ui/react`) + UnoCSS
 - 图标：UnoCSS `preset-icons` + Iconify Lucide 图标集
 - 后端：Nitro v3 + H3，服务端代码统一位于根目录 `server/`
-- 数据：Nitro Database + SQLite；新库使用规范化 schema，不迁移尚未投入使用的旧库
+- 数据：Nitro Database + SQLite；版本化迁移会保留旧版记录、修订版本和状态
 - 构建与测试：Vite+ (`vp`)、Oxlint/Oxfmt、Vitest、Testing Library
 
 ## 开发

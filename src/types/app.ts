@@ -1,7 +1,42 @@
 export const RECORD_TYPES = ["feed", "diaper", "temperature", "special_event"] as const;
-export type RecordType = (typeof RECORD_TYPES)[number];
+export type RecordType = string;
 export type RecordStatus = "active" | "voided";
 export type RecordData = Record<string, string | number>;
+
+export type RecordFieldKind = "number" | "text" | "dictionary";
+
+export interface RecordFieldOption {
+  id: string;
+  key: string;
+  label: string;
+  sortOrder: number;
+  enabled: boolean;
+  isDefault: boolean;
+}
+
+export interface RecordFieldDefinition {
+  id: string;
+  key: string;
+  name: string;
+  kind: RecordFieldKind;
+  required: boolean;
+  unit?: string;
+  step?: number;
+  defaultValue?: string | number;
+  sortOrder: number;
+  enabled: boolean;
+  options: RecordFieldOption[];
+}
+
+export interface RecordTypeDefinition {
+  id: string;
+  key: string;
+  name: string;
+  icon: string;
+  sortOrder: number;
+  enabled: boolean;
+  fields: RecordFieldDefinition[];
+}
 
 export interface RecordItem {
   id: string;
@@ -54,6 +89,8 @@ export interface DictionaryItem {
 export interface HouseholdConfig {
   householdId: string;
   mlStep: number;
+  milkDefaultMl: number;
+  waterDefaultMl: number;
   groupWindowMinutes: number;
   dictionaries: Record<DictionaryKind, DictionaryItem[]>;
 }
@@ -73,8 +110,23 @@ export interface Session {
   sessionToken: string;
 }
 
+export interface StatsNumericTotal {
+  fieldKey: string;
+  name: string;
+  unit?: string;
+  total: number;
+}
+
+export interface StatsTypeTotal {
+  typeKey: string;
+  name: string;
+  count: number;
+  numericTotals: StatsNumericTotal[];
+}
+
 export interface StatsBucket {
   bucket: string;
+  types: StatsTypeTotal[];
   feedCount: number;
   breastMinutes: number;
   bottleBreastMilkMl: number;
@@ -89,5 +141,6 @@ export interface StatsBucket {
 
 export interface StatsResult {
   stats: StatsBucket[];
+  totals: StatsTypeTotal[];
   recentTemperatures: { occurredAt: string; celsius: number }[];
 }

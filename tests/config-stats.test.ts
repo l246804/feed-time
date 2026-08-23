@@ -30,17 +30,41 @@ describe("家庭配置与字典", () => {
     const initial = await getJson(testServer.base, `/api/config?householdId=${householdId}`);
     expect(initial.status).toBe(200);
     expect(initial.data.config.mlStep).toBe(5);
+    expect(initial.data.config.milkDefaultMl).toBe(10);
+    expect(initial.data.config.waterDefaultMl).toBe(10);
     expect(initial.data.config.groupWindowMinutes).toBe(5);
     expect(initial.data.config.dictionaries.diaper_amount[1].isDefault).toBe(true);
+
+    const invalidDefaults = await sendJson(
+      testServer.base,
+      "/api/config",
+      {
+        householdId,
+        mlStep: 10,
+        milkDefaultMl: 20,
+        waterDefaultMl: 15,
+        groupWindowMinutes: 8,
+      },
+      "PUT",
+    );
+    expect(invalidDefaults.status).toBe(400);
 
     const updated = await sendJson(
       testServer.base,
       "/api/config",
-      { householdId, mlStep: 10, groupWindowMinutes: 8 },
+      {
+        householdId,
+        mlStep: 10,
+        milkDefaultMl: 20,
+        waterDefaultMl: 10,
+        groupWindowMinutes: 8,
+      },
       "PUT",
     );
     expect(updated.status).toBe(200);
     expect(updated.data.config.mlStep).toBe(10);
+    expect(updated.data.config.milkDefaultMl).toBe(20);
+    expect(updated.data.config.waterDefaultMl).toBe(10);
     expect(updated.data.config.groupWindowMinutes).toBe(8);
 
     const added = await postJson(testServer.base, "/api/dictionary", {
@@ -92,23 +116,31 @@ describe("家庭配置与字典", () => {
 });
 
 describe("统计 API", () => {
-  it("按自然日聚合有效记录并排除作废记录", async () => {
+  it("按自然日汇总动态类型并排除作废记录", async () => {
     const records = await Promise.all([
       postJson(testServer.base, "/api/records", {
         householdId,
         babyId,
         caregiverId,
-        type: "feed",
+        type: "formula",
         occurredAt: "2026-08-17T23:30:00.000Z",
-        data: { formulaMl: 20, breastMinutes: 10 },
+        data: { amountMl: 20, note: "夜奶" },
       }),
       postJson(testServer.base, "/api/records", {
         householdId,
         babyId,
         caregiverId,
-        type: "feed",
+        type: "breast",
+        occurredAt: "2026-08-17T23:40:00.000Z",
+        data: { durationMinutes: 10, note: "亲喂" },
+      }),
+      postJson(testServer.base, "/api/records", {
+        householdId,
+        babyId,
+        caregiverId,
+        type: "formula",
         occurredAt: "2026-08-18T00:30:00.000Z",
-        data: { formulaMl: 30 },
+        data: { amountMl: 30, note: "补奶" },
       }),
       postJson(testServer.base, "/api/records", {
         householdId,
@@ -116,7 +148,7 @@ describe("统计 API", () => {
         caregiverId,
         type: "diaper",
         occurredAt: "2026-08-18T01:00:00.000Z",
-        data: { stoolAmount: "medium" },
+        data: { stoolAmount: "medium", note: "更换尿布" },
       }),
       postJson(testServer.base, "/api/records", {
         householdId,
@@ -124,7 +156,7 @@ describe("统计 API", () => {
         caregiverId,
         type: "temperature",
         occurredAt: "2026-08-18T02:00:00.000Z",
-        data: { celsius: 36.8 },
+        data: { celsius: 36.8, note: "起床后" },
       }),
     ]);
     expect(records.every((response) => response.status === 200)).toBe(true);
@@ -133,9 +165,9 @@ describe("统计 API", () => {
       householdId,
       babyId,
       caregiverId,
-      type: "feed",
+      type: "formula",
       occurredAt: "2026-08-18T03:00:00.000Z",
-      data: { formulaMl: 100 },
+      data: { amountMl: 100, note: "随后作废" },
     });
     await postJson(testServer.base, `/api/records/${voided.data.record.id}/void`, {
       householdId,
@@ -155,12 +187,25 @@ describe("统计 API", () => {
     const day18 = daily.data.stats.find(
       (bucket: { bucket: string }) => bucket.bucket === "2026-08-18",
     );
-    expect(day17.formulaMl).toBe(20);
-    expect(day17.breastMinutes).toBe(10);
-    expect(day18.formulaMl).toBe(30);
-    expect(day18.diaperCount).toBe(1);
-    expect(day18.stoolCount).toBe(1);
-    expect(day18.temperatureCount).toBe(1);
+    const day17Formula = day17.types.find(
+      (total: { typeKey: string }) => total.typeKey === "formula",
+    );
+    const day17Breast = day17.types.find(
+      (total: { typeKey: string }) => total.typeKey === "breast",
+    );
+    const day18Formula = day18.types.find(
+      (total: { typeKey: string }) => total.typeKey === "formula",
+    );
+    expect(day17Formula).toMatchObject({ count: 1 });
+    expect(day17Formula.numericTotals[0]).toMatchObject({ name: "奶量", total: 20, unit: "ml" });
+    expect(day17Breast.numericTotals[0]).toMatchObject({ total: 10, unit: "分钟" });
+    expect(day18Formula.numericTotals[0].total).toBe(30);
+    expect(day18.types.find((total: { typeKey: string }) => total.typeKey === "diaper").count).toBe(
+      1,
+    );
+    expect(
+      day18.types.find((total: { typeKey: string }) => total.typeKey === "temperature").count,
+    ).toBe(1);
     expect(daily.data.recentTemperatures[0].celsius).toBe(36.8);
 
     const shanghaiDaily = await getJson(
@@ -176,45 +221,11 @@ describe("统计 API", () => {
     );
     expect(weekly.status).toBe(200);
     expect(weekly.data.stats).toHaveLength(1);
-    expect(weekly.data.stats[0].formulaMl).toBe(50);
-    expect(weekly.data.stats[0].feedCount).toBe(2);
-  });
-
-  it("平均喂养间隔只使用喂养记录", async () => {
-    await postJson(testServer.base, "/api/records", {
-      householdId,
-      babyId,
-      caregiverId,
-      type: "feed",
-      occurredAt: "2026-08-19T08:00:00.000Z",
-      data: { formulaMl: 20 },
-    });
-    await postJson(testServer.base, "/api/records", {
-      householdId,
-      babyId,
-      caregiverId,
-      type: "diaper",
-      occurredAt: "2026-08-19T08:30:00.000Z",
-      data: { urineAmount: "medium" },
-    });
-    await postJson(testServer.base, "/api/records", {
-      householdId,
-      babyId,
-      caregiverId,
-      type: "feed",
-      occurredAt: "2026-08-19T09:00:00.000Z",
-      data: { formulaMl: 30 },
-    });
-
-    const response = await getJson(
-      testServer.base,
-      `/api/stats?householdId=${householdId}&babyId=${babyId}&granularity=day&from=2026-08-19T00%3A00%3A00.000Z&to=2026-08-20T00%3A00%3A00.000Z`,
+    const weeklyFormula = weekly.data.stats[0].types.find(
+      (total: { typeKey: string }) => total.typeKey === "formula",
     );
-    expect(response.status).toBe(200);
-    const day19 = response.data.stats.find(
-      (bucket: { bucket: string }) => bucket.bucket === "2026-08-19",
-    );
-    expect(day19.avgIntervalMinutes).toBe(60);
+    expect(weeklyFormula.count).toBe(2);
+    expect(weeklyFormula.numericTotals[0].total).toBe(50);
   });
 
   it("按请求时区计算跨周自然日", async () => {
@@ -222,17 +233,17 @@ describe("统计 API", () => {
       householdId,
       babyId,
       caregiverId,
-      type: "feed",
+      type: "formula",
       occurredAt: "2026-08-23T15:30:00.000Z",
-      data: { formulaMl: 20 },
+      data: { amountMl: 20, note: "周日晚" },
     });
     await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
       caregiverId,
-      type: "feed",
+      type: "formula",
       occurredAt: "2026-08-23T16:30:00.000Z",
-      data: { formulaMl: 30 },
+      data: { amountMl: 30, note: "周一凌晨" },
     });
 
     const response = await getJson(

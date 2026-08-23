@@ -2,9 +2,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import RecordEditor from "./RecordEditor";
-import type { HouseholdConfig, Session } from "../types/app";
+import type { RecordItem, RecordTypeDefinition, Session } from "../types/app";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState({}, "", "/");
+});
 
 const session: Session = {
   householdId: "household",
@@ -15,87 +18,320 @@ const session: Session = {
   sessionToken: "session-token",
 };
 
-const config: HouseholdConfig = {
-  householdId: "household",
-  mlStep: 5,
-  groupWindowMinutes: 5,
-  dictionaries: {
-    diaper_amount: [
+const recordTypes: RecordTypeDefinition[] = [
+  {
+    id: "formula",
+    key: "formula",
+    name: "奶粉",
+    icon: "milk",
+    sortOrder: 0,
+    enabled: true,
+    fields: [
       {
-        id: "amount-small",
-        kind: "diaper_amount",
-        itemKey: "small",
-        label: "少",
+        id: "formula-amount",
+        key: "amountMl",
+        name: "奶量",
+        kind: "number",
+        required: true,
+        unit: "ml",
+        step: 5,
+        defaultValue: 10,
         sortOrder: 0,
         enabled: true,
-        isDefault: false,
-      },
-      {
-        id: "amount-medium",
-        kind: "diaper_amount",
-        itemKey: "medium",
-        label: "中",
-        sortOrder: 1,
-        enabled: true,
-        isDefault: true,
-      },
-    ],
-    diaper_shape: [
-      {
-        id: "shape-pasty",
-        kind: "diaper_shape",
-        itemKey: "pasty",
-        label: "糊",
-        sortOrder: 0,
-        enabled: true,
-        isDefault: true,
-      },
-    ],
-    diaper_color: [
-      {
-        id: "color-yellow",
-        kind: "diaper_color",
-        itemKey: "yellow",
-        label: "黄",
-        sortOrder: 0,
-        enabled: true,
-        isDefault: true,
-      },
-    ],
-    special_event: [
-      {
-        id: "event-other",
-        kind: "special_event",
-        itemKey: "other",
-        label: "其他",
-        sortOrder: 0,
-        enabled: true,
-        isDefault: true,
+        options: [],
       },
     ],
   },
-};
+  {
+    id: "water",
+    key: "water",
+    name: "喝水",
+    icon: "glass-water",
+    sortOrder: 1,
+    enabled: true,
+    fields: [
+      {
+        id: "water-amount",
+        key: "amountMl",
+        name: "水量",
+        kind: "number",
+        required: true,
+        unit: "ml",
+        step: 5,
+        defaultValue: 10,
+        sortOrder: 0,
+        enabled: true,
+        options: [],
+      },
+    ],
+  },
+  {
+    id: "diaper",
+    key: "diaper",
+    name: "尿布",
+    icon: "package",
+    sortOrder: 2,
+    enabled: true,
+    fields: [
+      {
+        id: "urine",
+        key: "urineAmount",
+        name: "小便量",
+        kind: "dictionary",
+        required: false,
+        defaultValue: "medium",
+        sortOrder: 0,
+        enabled: true,
+        options: [
+          {
+            id: "medium",
+            key: "medium",
+            label: "中",
+            sortOrder: 0,
+            enabled: true,
+            isDefault: true,
+          },
+        ],
+      },
+    ],
+  },
+];
 
 describe("记录编辑器", () => {
-  it("新建记录使用服务端字典默认项，并在切换类型时重置为对应默认项", () => {
+  it("由服务端记录类型定义生成数值、文本和字典字段", () => {
+    const medicineTypes: RecordTypeDefinition[] = [
+      {
+        id: "medicine",
+        key: "medicine",
+        name: "用药",
+        icon: "pill",
+        sortOrder: 0,
+        enabled: true,
+        fields: [
+          {
+            id: "medicine-name",
+            key: "medicineName",
+            name: "药名",
+            kind: "text",
+            required: true,
+            sortOrder: 0,
+            enabled: true,
+            options: [],
+          },
+          {
+            id: "medicine-dose",
+            key: "dose",
+            name: "剂量",
+            kind: "number",
+            required: true,
+            unit: "ml",
+            step: 0.5,
+            sortOrder: 1,
+            enabled: true,
+            options: [],
+          },
+          {
+            id: "medicine-method",
+            key: "method",
+            name: "方式",
+            kind: "dictionary",
+            required: true,
+            sortOrder: 2,
+            enabled: true,
+            options: [
+              {
+                id: "oral",
+                key: "oral",
+                label: "口服",
+                sortOrder: 0,
+                enabled: true,
+                isDefault: true,
+              },
+            ],
+          },
+        ],
+      },
+    ];
     render(
       <RecordEditor
         babyId="baby"
-        config={config}
+        flow
+        recordTypes={medicineTypes}
         onCancel={() => undefined}
         onSaved={() => undefined}
         session={session}
       />,
     );
 
-    const type = screen.getByLabelText("记录类型") as HTMLSelectElement;
-    expect(type.value).toBe("feed");
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
 
-    fireEvent.change(type, { target: { value: "diaper" } });
+    expect(screen.getByRole("textbox", { name: "药名" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "剂量（ml）" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "方式" }).textContent).toContain("口服");
+    expect(screen.getByRole("textbox", { name: "备注（必填）" })).toBeTruthy();
+  });
+
+  it("新建数值记录带出类型定义中的默认值", () => {
+    render(
+      <RecordEditor
+        babyId="baby"
+        flow
+        recordTypes={recordTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+
+    expect((screen.getByRole("textbox", { name: "奶量（ml）" }) as HTMLInputElement).value).toBe(
+      "10",
+    );
+  });
+
+  it("切换类型时使用对应字典默认项", () => {
+    render(
+      <RecordEditor
+        babyId="baby"
+        flow
+        recordTypes={recordTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "尿布" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
 
     expect(screen.getByRole("combobox", { name: "小便量" }).textContent).toContain("中");
-    expect(screen.getByRole("combobox", { name: "大便量" }).textContent).toContain("中");
-    expect(screen.getByRole("combobox", { name: "大便形状" }).textContent).toContain("糊");
-    expect(screen.getByRole("combobox", { name: "大便颜色" }).textContent).toContain("黄");
+  });
+
+  it("可选字典没有显式默认项时保持未选择", () => {
+    const optionalDictionaryTypes: RecordTypeDefinition[] = [
+      {
+        id: "medicine",
+        key: "medicine",
+        name: "用药",
+        icon: "pill",
+        sortOrder: 0,
+        enabled: true,
+        fields: [
+          {
+            id: "method",
+            key: "method",
+            name: "方式",
+            kind: "dictionary",
+            required: false,
+            sortOrder: 0,
+            enabled: true,
+            options: [
+              {
+                id: "oral",
+                key: "oral",
+                label: "口服",
+                sortOrder: 0,
+                enabled: true,
+                isDefault: false,
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    render(
+      <RecordEditor
+        babyId="baby"
+        flow
+        recordTypes={optionalDictionaryTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+
+    expect(screen.getByRole("combobox", { name: "方式" }).textContent).toContain("选择方式");
+    expect(screen.getByRole("combobox", { name: "方式" }).textContent).not.toContain("口服");
+  });
+
+  it("把分步流程同步到浏览器 history", async () => {
+    window.history.replaceState({ recordFlow: true }, "", "/?view=new-record");
+    render(
+      <RecordEditor
+        babyId="baby"
+        flow
+        recordTypes={recordTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    expect(window.location.search).toContain("step=details");
+    expect(screen.getByRole("heading", { name: "填写奶粉详情" })).toBeTruthy();
+
+    window.history.replaceState({ recordFlow: true }, "", "/?view=new-record");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(await screen.findByRole("heading", { name: "选择记录类型" })).toBeTruthy();
+  });
+
+  it("直接打开填写步骤时，上一步会同步清理地址栏", () => {
+    window.history.replaceState({}, "", "/?view=new-record&step=details");
+    render(
+      <RecordEditor
+        babyId="baby"
+        flow
+        recordTypes={recordTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "上一步" }));
+
+    expect(screen.getByRole("heading", { name: "选择记录类型" })).toBeTruthy();
+    expect(window.location.search).not.toContain("step=details");
+  });
+
+  it("停用字段在历史记录编辑时保持只读", () => {
+    const disabledTypes: RecordTypeDefinition[] = [
+      {
+        ...recordTypes[0],
+        fields: recordTypes[0].fields.map((field) => ({ ...field, enabled: false })),
+      },
+    ];
+    const record: RecordItem = {
+      id: "record",
+      householdId: "household",
+      babyId: "baby",
+      caregiverId: "caregiver",
+      caregiverNickname: "妈妈",
+      type: "formula",
+      occurredAt: "2026-08-23T08:00:00.000Z",
+      data: { amountMl: 60, note: "历史记录" },
+      status: "active",
+      version: 1,
+      updatedAt: "2026-08-23T08:00:00.000Z",
+    };
+    render(
+      <RecordEditor
+        babyId="baby"
+        record={record}
+        recordTypes={disabledTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    expect((screen.getByRole("textbox", { name: "奶量（ml）" }) as HTMLInputElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByText("字段已停用，只保留历史值")).toBeTruthy();
   });
 });

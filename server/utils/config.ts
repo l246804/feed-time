@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createError } from "h3";
 import { ensureSchema, getDb, withTransaction, type AppDatabase } from "./db";
+import { seedHouseholdRecordTypes } from "./record-types";
 import {
   optionalBoolean,
   requireNonNegativeInteger,
@@ -10,7 +11,16 @@ import {
 } from "./validation";
 
 export const DEFAULT_ML_STEP = 5;
+export const DEFAULT_MILK_ML = 10;
+export const DEFAULT_WATER_ML = 10;
 export const DEFAULT_GROUP_WINDOW_MINUTES = 5;
+
+function validateMlDefault(value: number, step: number, label: string): number {
+  if (value % step !== 0) {
+    throw createError({ statusCode: 400, statusMessage: `${label}必须按 ${step} ml 步进填写` });
+  }
+  return value;
+}
 
 export const DICTIONARY_KINDS = [
   "diaper_amount",
@@ -34,6 +44,8 @@ export interface DictionaryItem {
 export interface HouseholdConfig {
   householdId: string;
   mlStep: number;
+  milkDefaultMl: number;
+  waterDefaultMl: number;
   groupWindowMinutes: number;
   dictionaries: Record<DictionaryKind, DictionaryItem[]>;
 }
@@ -70,6 +82,8 @@ export const DEFAULT_DICTIONARIES: Record<DictionaryKind, DefaultItem[]> = {
 interface ConfigRow {
   household_id: string;
   ml_step: number;
+  milk_default_ml: number;
+  water_default_ml: number;
   group_window_minutes: number;
 }
 
@@ -121,8 +135,11 @@ export async function seedHouseholdConfig(
 ): Promise<void> {
   await db.sql`
     INSERT OR IGNORE INTO household_config
-      (household_id, ml_step, group_window_minutes, created_at, updated_at)
-    VALUES (${householdId}, ${DEFAULT_ML_STEP}, ${DEFAULT_GROUP_WINDOW_MINUTES}, ${now}, ${now})
+      (household_id, ml_step, milk_default_ml, water_default_ml, group_window_minutes, created_at, updated_at)
+    VALUES (
+      ${householdId}, ${DEFAULT_ML_STEP}, ${DEFAULT_MILK_ML}, ${DEFAULT_WATER_ML},
+      ${DEFAULT_GROUP_WINDOW_MINUTES}, ${now}, ${now}
+    )
   `;
 
   for (const kind of DICTIONARY_KINDS) {
@@ -138,6 +155,8 @@ export async function seedHouseholdConfig(
       `;
     }
   }
+
+  await seedHouseholdRecordTypes(db, householdId, now);
 }
 
 async function ensureHouseholdConfig(householdId: string): Promise<void> {
@@ -151,7 +170,7 @@ async function ensureHouseholdConfig(householdId: string): Promise<void> {
   if (household.length === 0) throwNotFound("家庭不存在");
   const existing = rowsOf<ConfigRow>(
     await db.sql`
-    SELECT household_id, ml_step, group_window_minutes
+    SELECT household_id, ml_step, milk_default_ml, water_default_ml, group_window_minutes
     FROM household_config WHERE household_id = ${householdId} LIMIT 1
   `,
   );
@@ -164,7 +183,7 @@ export async function getHouseholdConfig(householdId: string): Promise<Household
   const db = getDb();
   const configRows = rowsOf<ConfigRow>(
     await db.sql`
-    SELECT household_id, ml_step, group_window_minutes
+    SELECT household_id, ml_step, milk_default_ml, water_default_ml, group_window_minutes
     FROM household_config WHERE household_id = ${householdId} LIMIT 1
   `,
   );
@@ -188,6 +207,8 @@ export async function getHouseholdConfig(householdId: string): Promise<Household
   return {
     householdId: config.household_id,
     mlStep: config.ml_step,
+    milkDefaultMl: config.milk_default_ml,
+    waterDefaultMl: config.water_default_ml,
     groupWindowMinutes: config.group_window_minutes,
     dictionaries,
   };
@@ -195,11 +216,24 @@ export async function getHouseholdConfig(householdId: string): Promise<Household
 
 export async function updateHouseholdConfig(
   householdId: string,
-  input: { mlStep?: unknown; groupWindowMinutes?: unknown },
+  input: {
+    mlStep?: unknown;
+    milkDefaultMl?: unknown;
+    waterDefaultMl?: unknown;
+    groupWindowMinutes?: unknown;
+  },
 ): Promise<HouseholdConfig> {
   await ensureHouseholdConfig(householdId);
   const mlStep =
     input.mlStep === undefined ? undefined : requirePositiveInteger(input.mlStep, "ml 步进");
+  const milkDefaultMl =
+    input.milkDefaultMl === undefined
+      ? undefined
+      : requireNonNegativeInteger(input.milkDefaultMl, "奶粉默认量");
+  const waterDefaultMl =
+    input.waterDefaultMl === undefined
+      ? undefined
+      : requireNonNegativeInteger(input.waterDefaultMl, "喝水默认量");
   const groupWindowMinutes =
     input.groupWindowMinutes === undefined
       ? undefined
@@ -210,21 +244,33 @@ export async function updateHouseholdConfig(
   if (groupWindowMinutes !== undefined && groupWindowMinutes > 120) {
     throw createError({ statusCode: 400, statusMessage: "聚合窗口不能大于 120 分钟" });
   }
-  if (mlStep === undefined && groupWindowMinutes === undefined) {
+  if (
+    mlStep === undefined &&
+    milkDefaultMl === undefined &&
+    waterDefaultMl === undefined &&
+    groupWindowMinutes === undefined
+  ) {
     return getHouseholdConfig(householdId);
   }
 
   await withTransaction(async (db) => {
     const current = rowsOf<ConfigRow>(
       await db.sql`
-      SELECT household_id, ml_step, group_window_minutes
+      SELECT household_id, ml_step, milk_default_ml, water_default_ml, group_window_minutes
       FROM household_config WHERE household_id = ${householdId} LIMIT 1
     `,
     )[0];
     if (!current) throwNotFound("家庭配置不存在");
+    const effectiveMlStep = mlStep ?? current.ml_step;
+    const effectiveMilkDefaultMl = milkDefaultMl ?? current.milk_default_ml;
+    const effectiveWaterDefaultMl = waterDefaultMl ?? current.water_default_ml;
+    validateMlDefault(effectiveMilkDefaultMl, effectiveMlStep, "奶粉默认量");
+    validateMlDefault(effectiveWaterDefaultMl, effectiveMlStep, "喝水默认量");
     await db.sql`
       UPDATE household_config
-      SET ml_step = ${mlStep ?? current.ml_step},
+      SET ml_step = ${effectiveMlStep},
+          milk_default_ml = ${effectiveMilkDefaultMl},
+          water_default_ml = ${effectiveWaterDefaultMl},
           group_window_minutes = ${groupWindowMinutes ?? current.group_window_minutes},
           updated_at = ${new Date().toISOString()}
       WHERE household_id = ${householdId}

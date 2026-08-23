@@ -7,7 +7,7 @@ let testServer: TestServer;
 let householdId = "";
 let caregiverId = "";
 let babyId = "";
-let feedId = "";
+let formulaId = "";
 
 beforeAll(async () => {
   ensureBuild();
@@ -27,13 +27,13 @@ afterAll(async () => {
 });
 
 describe("统一记录 API", () => {
-  it("支持混合喂养、其他记录类型和特殊事件备注校验", async () => {
-    const feed = await postJson(testServer.base, "/api/records", {
+  it("支持配置的记录类型并校验备注和字典值", async () => {
+    const formula = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
       caregiverId,
-      type: "feed",
-      data: { breastMinutes: 10, formulaMl: 120, waterMl: 5, note: "早晨第一顿" },
+      type: "formula",
+      data: { amountMl: 120, note: "早晨第一顿" },
     });
     const diaper = await postJson(testServer.base, "/api/records", {
       householdId,
@@ -45,6 +45,7 @@ describe("统一记录 API", () => {
         stoolAmount: "small",
         stoolShape: "pasty",
         stoolColor: "yellow",
+        note: "晨间更换",
       },
     });
     const temperature = await postJson(testServer.base, "/api/records", {
@@ -54,122 +55,84 @@ describe("统一记录 API", () => {
       type: "temperature",
       data: { celsius: 36.8, note: "起床后" },
     });
-    const invalidSpecial = await postJson(testServer.base, "/api/records", {
+    const missingNote = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
       caregiverId,
-      type: "special_event",
-      data: { eventType: "other" },
+      type: "formula",
+      data: { amountMl: 30 },
     });
     const invalidDictionary = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
       caregiverId,
-      type: "special_event",
-      data: { eventType: "not-configured", note: "不应保存" },
-    });
-    const special = await postJson(testServer.base, "/api/records", {
-      householdId,
-      babyId,
-      caregiverId,
-      type: "special_event",
-      data: { eventType: "other", note: "第一次尝试趴睡" },
+      type: "diaper",
+      data: { urineAmount: "not-configured", note: "不应保存" },
     });
 
-    feedId = feed.data.record.id;
-    expect(feed.status).toBe(200);
-    expect(feed.data.record.version).toBe(1);
-    expect(feed.data.record.data.formulaMl).toBe(120);
-    expect(feed.data.record.data.note).toBe("早晨第一顿");
+    formulaId = formula.data.record.id;
+    expect(formula.status).toBe(200);
+    expect(formula.data.record.version).toBe(1);
+    expect(formula.data.record.data.amountMl).toBe(120);
+    expect(formula.data.record.data.note).toBe("早晨第一顿");
     expect(diaper.status).toBe(200);
     expect(temperature.status).toBe(200);
-    expect(invalidSpecial.status).toBe(400);
+    expect(missingNote.status).toBe(400);
     expect(invalidDictionary.status).toBe(400);
-    expect(special.status).toBe(200);
   });
 
   it("编辑追加不可变版本，陈旧版本返回 409", async () => {
     const edited = await sendJson(
       testServer.base,
-      `/api/records/${feedId}`,
+      `/api/records/${formulaId}`,
       {
         householdId,
         caregiverId,
         expectedVersion: 1,
-        data: { breastMinutes: 10, formulaMl: 125, note: "补充备注" },
+        data: { amountMl: 125, note: "补充备注" },
       },
       "PATCH",
     );
     const conflict = await sendJson(
       testServer.base,
-      `/api/records/${feedId}`,
+      `/api/records/${formulaId}`,
       {
         householdId,
         caregiverId,
         expectedVersion: 1,
-        data: { formulaMl: 130 },
+        data: { amountMl: 130, note: "陈旧编辑" },
       },
       "PATCH",
     );
     const versions = await getJson(
       testServer.base,
-      `/api/records/${feedId}/versions?householdId=${householdId}`,
+      `/api/records/${formulaId}/versions?householdId=${householdId}`,
     );
 
     expect(edited.status).toBe(200);
     expect(edited.data.record.version).toBe(2);
     expect(conflict.status).toBe(409);
     expect(versions.data.versions).toHaveLength(2);
-    expect(versions.data.versions[0].snapshot.data.formulaMl).toBe(125);
-    expect(versions.data.versions[1].snapshot.data.formulaMl).toBe(120);
+    expect(versions.data.versions[0].snapshot.data.amountMl).toBe(125);
+    expect(versions.data.versions[1].snapshot.data.amountMl).toBe(120);
     expect(versions.data.versions[0].snapshot.status).toBeUndefined();
   });
 
-  it("停用字典项后仍可编辑保留该值的已有记录", async () => {
+  it("停用记录类型后仍可编辑已有记录，但不能继续新增", async () => {
+    const catalog = await getJson(testServer.base, `/api/record-types?householdId=${householdId}`);
+    const diaperType = catalog.data.recordTypes.find(
+      (recordType: { key: string }) => recordType.key === "diaper",
+    );
     const created = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
       caregiverId,
       type: "diaper",
-      data: { urineAmount: "large" },
+      data: { urineAmount: "large", note: "更换前" },
     });
-    const config = await getJson(testServer.base, `/api/config?householdId=${householdId}`);
-    const large = config.data.config.dictionaries.diaper_amount.find(
-      (item: { itemKey: string }) => item.itemKey === "large",
-    );
-    const firstEdit = await sendJson(
-      testServer.base,
-      `/api/records/${created.data.record.id}`,
-      {
-        householdId,
-        expectedVersion: 1,
-        data: { urineAmount: "medium", note: "改为当前启用值" },
-      },
-      "PATCH",
-    );
     const disabled = await sendJson(
       testServer.base,
-      `/api/dictionary/${large.id}`,
-      { householdId, enabled: false },
-      "PATCH",
-    );
-    const deleteReferenced = await sendJson(
-      testServer.base,
-      `/api/dictionary/${large.id}?householdId=${householdId}`,
-      undefined,
-      "DELETE",
-    );
-    const afterDelete = await getJson(testServer.base, `/api/config?householdId=${householdId}`);
-    const addedDisabled = await postJson(testServer.base, "/api/dictionary", {
-      householdId,
-      kind: "diaper_amount",
-      itemKey: "legacy-only",
-      label: "历史值",
-      sortOrder: 10,
-    });
-    await sendJson(
-      testServer.base,
-      `/api/dictionary/${addedDisabled.data.item.id}`,
+      `/api/record-types/${diaperType.id}`,
       { householdId, enabled: false },
       "PATCH",
     );
@@ -178,56 +141,46 @@ describe("统一记录 API", () => {
       `/api/records/${created.data.record.id}`,
       {
         householdId,
-        expectedVersion: 2,
+        expectedVersion: 1,
         data: { urineAmount: "large", note: "补充说明" },
       },
       "PATCH",
     );
-    const replacedWithDisabled = await sendJson(
-      testServer.base,
-      `/api/records/${created.data.record.id}`,
-      {
-        householdId,
-        expectedVersion: 3,
-        data: { urineAmount: "legacy-only", note: "不应替换为停用项" },
-      },
-      "PATCH",
-    );
+    const blocked = await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      caregiverId,
+      type: "diaper",
+      data: { urineAmount: "medium", note: "不应新增" },
+    });
 
     expect(created.status).toBe(200);
-    expect(firstEdit.status).toBe(200);
     expect(disabled.status).toBe(200);
-    expect(deleteReferenced.status).toBe(200);
-    expect(
-      afterDelete.data.config.dictionaries.diaper_amount.find(
-        (item: { id: string }) => item.id === large.id,
-      ).enabled,
-    ).toBe(false);
     expect(edited.status).toBe(200);
-    expect(edited.data.record.version).toBe(3);
+    expect(edited.data.record.version).toBe(2);
     expect(edited.data.record.data.urineAmount).toBe("large");
     expect(edited.data.record.data.note).toBe("补充说明");
-    expect(replacedWithDisabled.status).toBe(400);
+    expect(blocked.status).toBe(400);
   });
 
   it("作废和恢复只切换当前状态，不增加版本，并保护内容编辑", async () => {
-    const voided = await postJson(testServer.base, `/api/records/${feedId}/void`, {
+    const voided = await postJson(testServer.base, `/api/records/${formulaId}/void`, {
       householdId,
       status: "voided",
       expectedVersion: 2,
     });
     const blockedEdit = await sendJson(
       testServer.base,
-      `/api/records/${feedId}`,
+      `/api/records/${formulaId}`,
       {
         householdId,
         caregiverId,
         expectedVersion: 2,
-        data: { formulaMl: 130 },
+        data: { amountMl: 130, note: "作废后不应编辑" },
       },
       "PATCH",
     );
-    const restored = await postJson(testServer.base, `/api/records/${feedId}/void`, {
+    const restored = await postJson(testServer.base, `/api/records/${formulaId}/void`, {
       householdId,
       status: "active",
       expectedVersion: 2,
@@ -247,7 +200,7 @@ describe("统一记录 API", () => {
     expect(blockedEdit.status).toBe(409);
     expect(restored.data.record.status).toBe("active");
     expect(restored.data.record.version).toBe(2);
-    expect(all.data.records.some((record: { id: string }) => record.id === feedId)).toBe(true);
+    expect(all.data.records.some((record: { id: string }) => record.id === formulaId)).toBe(true);
     expect(
       activeOnly.data.records.every((record: { status: string }) => record.status === "active"),
     ).toBe(true);

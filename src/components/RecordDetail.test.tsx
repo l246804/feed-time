@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import RecordDetail from "./RecordDetail";
-import type { HouseholdConfig, RecordItem, Session } from "../types/app";
+import type { RecordItem, RecordTypeDefinition, Session } from "../types/app";
 
 afterEach(() => {
   cleanup();
@@ -18,28 +18,6 @@ const session: Session = {
   sessionToken: "session-token",
 };
 
-const config: HouseholdConfig = {
-  householdId: "household",
-  mlStep: 5,
-  groupWindowMinutes: 5,
-  dictionaries: {
-    diaper_amount: [],
-    diaper_shape: [],
-    diaper_color: [],
-    special_event: [
-      {
-        id: "event",
-        kind: "special_event",
-        itemKey: "other",
-        label: "其他",
-        sortOrder: 0,
-        enabled: true,
-        isDefault: true,
-      },
-    ],
-  },
-};
-
 const currentRecord: RecordItem = {
   id: "record",
   householdId: "household",
@@ -53,6 +31,31 @@ const currentRecord: RecordItem = {
   version: 2,
   updatedAt: "2026-08-21T08:00:00.000Z",
 };
+
+const recordTypes: RecordTypeDefinition[] = [
+  {
+    id: "feed",
+    key: "feed",
+    name: "喂养",
+    icon: "baby",
+    sortOrder: 0,
+    enabled: false,
+    fields: [
+      {
+        id: "formula",
+        key: "formulaMl",
+        name: "奶粉",
+        kind: "number",
+        required: false,
+        unit: "ml",
+        step: 5,
+        sortOrder: 0,
+        enabled: true,
+        options: [],
+      },
+    ],
+  },
+];
 
 describe("记录详情", () => {
   it("显示当前和历史版本中的备注", async () => {
@@ -93,11 +96,11 @@ describe("记录详情", () => {
 
     render(
       <RecordDetail
-        config={config}
-        onOpenChange={vi.fn()}
+        onBack={vi.fn()}
+        onEdit={vi.fn()}
         onUpdated={vi.fn()}
-        open
         record={currentRecord}
+        recordTypes={recordTypes}
         session={session}
       />,
     );

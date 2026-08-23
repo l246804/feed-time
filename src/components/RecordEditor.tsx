@@ -1,46 +1,30 @@
+import { Button } from "@base-ui/react/button";
 import { NumberField } from "@base-ui/react/number-field";
 import { Select } from "@base-ui/react/select";
-import { useMemo, useState } from "react";
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { useEffect, useMemo, useState } from "react";
 import { ApiError, createRecord, updateRecord } from "../api";
+import { recordTypeIconClass } from "../domain/record-catalog";
 import type {
-  HouseholdConfig,
   RecordData,
+  RecordFieldDefinition,
   RecordItem,
   RecordSnapshot,
-  RecordType,
+  RecordTypeDefinition,
   Session,
 } from "../types/app";
 
 interface RecordEditorProps {
   session: Session;
   babyId: string;
-  config: HouseholdConfig;
+  recordTypes: RecordTypeDefinition[];
   record?: RecordItem;
   snapshot?: RecordSnapshot;
+  flow?: boolean;
   onCancel: () => void;
   onSaved: (record: RecordItem) => void;
 }
-
-const typeLabels: Record<RecordType, string> = {
-  feed: "喂养",
-  diaper: "尿布",
-  temperature: "体温",
-  special_event: "特殊事件",
-};
-
-const fieldLabels: Record<string, string> = {
-  breastMinutes: "亲喂（分钟）",
-  bottleBreastMilkMl: "瓶喂母乳（ml）",
-  formulaMl: "奶粉（ml）",
-  waterMl: "喝水（ml）",
-  solidCount: "辅食（次）",
-  urineAmount: "小便量",
-  stoolAmount: "大便量",
-  stoolShape: "大便形状",
-  stoolColor: "大便颜色",
-  celsius: "体温（°C）",
-  eventType: "事件类型",
-};
 
 function toLocalInput(value: string): string {
   const date = new Date(value);
@@ -52,115 +36,166 @@ function fromLocalInput(value: string): string {
   return new Date(value).toISOString();
 }
 
-const dictionaryFields = {
-  diaper: {
-    urineAmount: "diaper_amount",
-    stoolAmount: "diaper_amount",
-    stoolShape: "diaper_shape",
-    stoolColor: "diaper_color",
-  },
-  special_event: {
-    eventType: "special_event",
-  },
-} as const;
+function flowStepFromLocation(): number {
+  if (typeof window === "undefined") return 0;
+  return new URL(window.location.href).searchParams.get("step") === "details" ? 1 : 0;
+}
 
-function defaultData(config: HouseholdConfig, type: RecordType): RecordData {
-  const fields = dictionaryFields[type as keyof typeof dictionaryFields];
-  if (!fields) return {};
+function flowStepUrl(step: number): string {
+  const url = new URL(window.location.href);
+  if (step === 1) url.searchParams.set("step", "details");
+  else url.searchParams.delete("step");
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function sortedTypes(recordTypes: RecordTypeDefinition[]): RecordTypeDefinition[] {
+  return [...recordTypes].sort(
+    (left, right) => left.sortOrder - right.sortOrder || left.name.localeCompare(right.name),
+  );
+}
+
+function typeFor(
+  recordTypes: RecordTypeDefinition[],
+  key: string | undefined,
+): RecordTypeDefinition | undefined {
+  return recordTypes.find((definition) => definition.key === key);
+}
+
+function optionDefault(field: RecordFieldDefinition): string | undefined {
+  const explicit = field.defaultValue;
+  if (typeof explicit === "string") {
+    const found = field.options.find(
+      (option) => option.key === explicit || option.label === explicit,
+    );
+    if (found?.enabled) return found.key;
+  }
+  return field.options.find((option) => option.enabled && option.isDefault)?.key;
+}
+
+function defaultData(definition: RecordTypeDefinition | undefined): RecordData {
+  if (!definition) return {};
   return Object.fromEntries(
-    Object.entries(fields).flatMap(([field, kind]) => {
-      const item = config.dictionaries[kind].find(
-        (candidate) => candidate.enabled && candidate.isDefault,
-      );
-      return item ? [[field, item.itemKey]] : [];
+    definition.fields.flatMap((field) => {
+      if (!field.enabled) return [];
+      if (field.kind === "dictionary") {
+        const value = optionDefault(field);
+        return value === undefined ? [] : [[field.key, value]];
+      }
+      if (field.defaultValue === undefined) return [];
+      return [[field.key, field.defaultValue]];
     }),
   );
 }
 
 function initialData(
-  config: HouseholdConfig,
-  type: RecordType,
+  definition: RecordTypeDefinition | undefined,
   record?: RecordItem,
   snapshot?: RecordSnapshot,
 ): RecordData {
   if (snapshot?.data ?? record?.data) return { ...(snapshot?.data ?? record?.data) };
-  return defaultData(config, type);
+  return defaultData(definition);
 }
 
-function dictionaryOptions(
-  config: HouseholdConfig,
-  kind: "diaper_amount" | "diaper_shape" | "diaper_color" | "special_event",
-  currentValue?: string,
-) {
-  return config.dictionaries[kind]
-    .filter((item) => item.enabled || item.itemKey === currentValue)
-    .map((item) => ({
-      itemKey: item.itemKey,
-      label: item.enabled ? item.label : `${item.label}（已停用）`,
-      disabled: !item.enabled,
-    }));
+function fieldLabel(field: RecordFieldDefinition): string {
+  return field.unit ? `${field.name}（${field.unit}）` : field.name;
 }
 
 function NumberInputField({
-  label,
+  field,
   value,
-  step,
-  min = 0,
   onChange,
 }: {
-  label: string;
+  field: RecordFieldDefinition;
   value: number | undefined;
-  step: number;
-  min?: number;
   onChange: (value: number | undefined) => void;
 }) {
+  const label = fieldLabel(field);
   return (
     <NumberField.Root
       className="field-stack"
-      min={min}
-      step={step}
+      disabled={!field.enabled}
+      min={0}
+      step={field.step ?? 1}
       value={value ?? null}
       onValueChange={(next) => onChange(next ?? undefined)}
     >
-      <label className="field-label">{label}</label>
+      <label className="field-label">
+        {label}
+        {field.enabled ? (field.required ? "（必填）" : "") : "（已停用）"}
+      </label>
       <NumberField.Group className="number-field-group">
         <NumberField.Decrement aria-label={`${label}减少`} className="step-button">
           <span aria-hidden="true" className="i-lucide-minus" />
         </NumberField.Decrement>
-        <NumberField.Input aria-label={label} className="number-input" />
+        <NumberField.Input
+          aria-label={label}
+          className="number-input"
+          required={field.required && field.enabled}
+        />
         <NumberField.Increment aria-label={`${label}增加`} className="step-button">
           <span aria-hidden="true" className="i-lucide-plus" />
         </NumberField.Increment>
       </NumberField.Group>
+      {!field.enabled && <span className="field-hint">字段已停用，只保留历史值</span>}
     </NumberField.Root>
   );
 }
 
-function SelectField({
-  label,
+function TextInputField({
+  field,
   value,
-  placeholder,
-  options,
   onChange,
 }: {
-  label: string;
+  field: RecordFieldDefinition;
   value: string | undefined;
-  placeholder: string;
-  options: { itemKey: string; label: string; disabled?: boolean }[];
-  onChange: (value: string) => void;
+  onChange: (value: string | undefined) => void;
 }) {
   return (
     <div className="field-stack">
-      <label className="field-label">{label}</label>
+      <label className="field-label" htmlFor={`record-field-${field.id}`}>
+        {field.name}
+        {field.enabled ? (field.required ? "（必填）" : "") : "（已停用）"}
+      </label>
+      <input
+        aria-label={field.name}
+        className="text-input"
+        disabled={!field.enabled}
+        id={`record-field-${field.id}`}
+        required={field.required && field.enabled}
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value || undefined)}
+      />
+      {!field.enabled && <span className="field-hint">字段已停用，只保留历史值</span>}
+    </div>
+  );
+}
+
+function SelectField({
+  field,
+  value,
+  onChange,
+}: {
+  field: RecordFieldDefinition;
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+}) {
+  const options = field.options.filter((option) => option.enabled || option.key === value);
+  return (
+    <div className="field-stack">
+      <label className="field-label">
+        {field.name}
+        {field.enabled ? (field.required ? "（必填）" : "") : "（已停用）"}
+      </label>
       <Select.Root
-        itemToStringLabel={(itemKey) =>
-          options.find((option) => option.itemKey === itemKey)?.label ?? String(itemKey)
+        disabled={!field.enabled}
+        itemToStringLabel={(key) =>
+          options.find((option) => option.key === key)?.label ?? String(key)
         }
         value={value ?? null}
-        onValueChange={(next) => onChange(String(next ?? ""))}
+        onValueChange={(next) => onChange(next === null ? undefined : String(next))}
       >
-        <Select.Trigger className="select-trigger" aria-label={label}>
-          <Select.Value placeholder={placeholder} />
+        <Select.Trigger className="select-trigger" aria-label={field.name}>
+          <Select.Value className="select-value" placeholder={`选择${field.name}`} />
           <Select.Icon>
             <span aria-hidden="true" className="i-lucide-chevron-down" />
           </Select.Icon>
@@ -172,11 +207,14 @@ function SelectField({
                 {options.map((option) => (
                   <Select.Item
                     className="select-item"
-                    disabled={option.disabled}
-                    key={option.itemKey}
-                    value={option.itemKey}
+                    disabled={!option.enabled}
+                    key={option.key}
+                    value={option.key}
                   >
-                    <Select.ItemText>{option.label}</Select.ItemText>
+                    <Select.ItemText>
+                      {option.label}
+                      {option.enabled ? "" : "（已停用）"}
+                    </Select.ItemText>
                     <Select.ItemIndicator>
                       <span aria-hidden="true" className="i-lucide-check" />
                     </Select.ItemIndicator>
@@ -187,6 +225,39 @@ function SelectField({
           </Select.Positioner>
         </Select.Portal>
       </Select.Root>
+      {!field.enabled && <span className="field-hint">字段已停用，只保留历史值</span>}
+    </div>
+  );
+}
+
+function RecordTypePicker({
+  recordTypes,
+  value,
+  onChange,
+}: {
+  recordTypes: RecordTypeDefinition[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="field-stack">
+      <span className="field-label">记录类型</span>
+      <ToggleGroup
+        aria-label="记录类型"
+        className="record-type-segments"
+        value={value ? [value] : []}
+        onValueChange={(next) => {
+          if (next[0]) onChange(String(next[0]));
+        }}
+      >
+        {recordTypes.map((definition) => (
+          <Toggle className="record-type-segment" key={definition.key} value={definition.key}>
+            <span aria-hidden="true" className={recordTypeIconClass(definition.icon)} />
+            <span>{definition.name}</span>
+          </Toggle>
+        ))}
+      </ToggleGroup>
+      <span className="field-hint">左右滑动查看更多类型</span>
     </div>
   );
 }
@@ -194,25 +265,45 @@ function SelectField({
 export default function RecordEditor({
   session,
   babyId,
-  config,
+  recordTypes,
   record,
   snapshot,
+  flow = false,
   onCancel,
   onSaved,
 }: RecordEditorProps) {
-  const [type, setType] = useState<RecordType>(snapshot?.type ?? record?.type ?? "feed");
+  const availableTypes = useMemo(
+    () => sortedTypes(recordTypes.filter((definition) => definition.enabled)),
+    [recordTypes],
+  );
+  const initialType = snapshot?.type ?? record?.type ?? availableTypes[0]?.key ?? "";
+  const [type, setType] = useState(initialType);
+  const definition = typeFor(recordTypes, type);
   const [occurredAt, setOccurredAt] = useState(
     toLocalInput(snapshot?.occurredAt ?? record?.occurredAt ?? new Date().toISOString()),
   );
-  const [data, setData] = useState<RecordData>(() => initialData(config, type, record, snapshot));
+  const [data, setData] = useState<RecordData>(() =>
+    initialData(typeFor(recordTypes, initialType), record, snapshot),
+  );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [flowStep, setFlowStep] = useState(flow ? flowStepFromLocation : 0);
 
   const editing = Boolean(record);
+  const flowTypeStep = flow && !editing && flowStep === 0;
   const versionsLabel = useMemo(() => {
     if (!record) return "新增记录";
     return snapshot ? `编辑 v${snapshot.version}` : `编辑 v${record.version}`;
   }, [record, snapshot]);
+
+  useEffect(() => {
+    if (!flow || editing) return;
+    function handlePopState(): void {
+      setFlowStep(flowStepFromLocation());
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [flow, editing]);
 
   function setValue(key: string, value: string | number | undefined): void {
     setData((current) => {
@@ -223,7 +314,42 @@ export default function RecordEditor({
     });
   }
 
+  function changeType(nextType: string): void {
+    setType(nextType);
+    setData(defaultData(typeFor(recordTypes, nextType)));
+  }
+
+  function advanceFlow(): void {
+    if (!type) {
+      setError("请先选择记录类型");
+      return;
+    }
+    if (window.history.state?.recordFlow) {
+      const currentState = window.history.state;
+      window.history.pushState(
+        currentState ? { ...currentState, recordStep: "details" } : { recordStep: "details" },
+        "",
+        flowStepUrl(1),
+      );
+    }
+    setError("");
+    setFlowStep(1);
+  }
+
+  function retreatFlow(): void {
+    if (window.history.state?.recordFlow) {
+      window.history.back();
+      return;
+    }
+    window.history.replaceState(window.history.state, "", flowStepUrl(0));
+    setFlowStep(0);
+  }
+
   async function save(): Promise<void> {
+    if (!definition) {
+      setError("记录类型不存在或已被移除");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -252,161 +378,151 @@ export default function RecordEditor({
     }
   }
 
+  const visibleFields = definition?.fields.filter(
+    (field) => field.enabled || data[field.key] !== undefined,
+  );
+
   return (
     <form
-      className="editor-form"
+      className={`editor-form ${flow && !editing ? "record-flow-form" : ""}`}
       onSubmit={(event) => {
         event.preventDefault();
+        if (flowTypeStep) {
+          advanceFlow();
+          return;
+        }
         void save();
       }}
     >
       <div className="editor-heading">
         <div>
-          <p className="eyebrow">{versionsLabel}</p>
-          <h2>{editing ? `编辑${typeLabels[type]}记录` : "新增记录"}</h2>
+          <p className="eyebrow">
+            {flow && !editing ? `第 ${flowStep + 1} 步 / 2` : versionsLabel}
+          </p>
+          <h2>
+            {flow && !editing
+              ? flowTypeStep
+                ? "选择记录类型"
+                : `填写${definition?.name ?? "记录"}详情`
+              : editing
+                ? `编辑${definition?.name ?? "记录"}`
+                : "新增记录"}
+          </h2>
+          {flow && !editing && flowTypeStep && (
+            <p className="muted-text">先选择一种记录类型，再填写具体内容。</p>
+          )}
         </div>
         {editing && <span className="version-badge">v{record?.version}</span>}
       </div>
 
-      {!editing && (
-        <div className="field-stack">
-          <label className="field-label" htmlFor="record-type">
-            记录类型
-          </label>
-          <select
-            className="native-select"
-            id="record-type"
-            value={type}
-            onChange={(event) => {
-              const nextType = event.target.value as RecordType;
-              setType(nextType);
-              setData(defaultData(config, nextType));
-            }}
-          >
-            {Object.entries(typeLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
+      {!editing && flowTypeStep && (
+        <RecordTypePicker recordTypes={availableTypes} value={type} onChange={changeType} />
       )}
 
-      <div className="field-stack">
-        <label className="field-label" htmlFor="occurred-at">
-          发生时间
-        </label>
-        <input
-          className="text-input"
-          id="occurred-at"
-          required
-          type="datetime-local"
-          value={occurredAt}
-          onChange={(event) => setOccurredAt(event.target.value)}
-        />
-      </div>
-
-      {type === "feed" && (
-        <div className="form-grid">
-          <NumberInputField
-            label={fieldLabels.breastMinutes}
-            step={1}
-            value={data.breastMinutes as number | undefined}
-            onChange={(value) => setValue("breastMinutes", value)}
-          />
-          <NumberInputField
-            label={fieldLabels.bottleBreastMilkMl}
-            step={config.mlStep}
-            value={data.bottleBreastMilkMl as number | undefined}
-            onChange={(value) => setValue("bottleBreastMilkMl", value)}
-          />
-          <NumberInputField
-            label={fieldLabels.formulaMl}
-            step={config.mlStep}
-            value={data.formulaMl as number | undefined}
-            onChange={(value) => setValue("formulaMl", value)}
-          />
-          <NumberInputField
-            label={fieldLabels.waterMl}
-            step={config.mlStep}
-            value={data.waterMl as number | undefined}
-            onChange={(value) => setValue("waterMl", value)}
-          />
-          <NumberInputField
-            label={fieldLabels.solidCount}
-            step={1}
-            value={data.solidCount as number | undefined}
-            onChange={(value) => setValue("solidCount", value)}
-          />
-        </div>
+      {!editing && !flow && (
+        <Select.Root
+          itemToStringLabel={(key) => typeFor(availableTypes, String(key))?.name ?? String(key)}
+          value={type || null}
+          onValueChange={(next) => {
+            if (next !== null) changeType(String(next));
+          }}
+        >
+          <Select.Trigger className="select-trigger" aria-label="记录类型">
+            <Select.Value className="select-value" placeholder="选择记录类型" />
+            <Select.Icon>
+              <span aria-hidden="true" className="i-lucide-chevron-down" />
+            </Select.Icon>
+          </Select.Trigger>
+          <Select.Portal>
+            <Select.Positioner className="select-positioner" sideOffset={4}>
+              <Select.Popup className="select-popup">
+                <Select.List>
+                  {availableTypes.map((item) => (
+                    <Select.Item className="select-item" key={item.key} value={item.key}>
+                      <Select.ItemText>{item.name}</Select.ItemText>
+                      <Select.ItemIndicator>
+                        <span aria-hidden="true" className="i-lucide-check" />
+                      </Select.ItemIndicator>
+                    </Select.Item>
+                  ))}
+                </Select.List>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
       )}
 
-      {type === "diaper" && (
-        <div className="form-grid">
-          <SelectField
-            label={fieldLabels.urineAmount}
-            value={data.urineAmount as string | undefined}
-            placeholder="选择小便量"
-            options={dictionaryOptions(config, "diaper_amount", data.urineAmount as string)}
-            onChange={(value) => setValue("urineAmount", value)}
-          />
-          <SelectField
-            label={fieldLabels.stoolAmount}
-            value={data.stoolAmount as string | undefined}
-            placeholder="选择大便量"
-            options={dictionaryOptions(config, "diaper_amount", data.stoolAmount as string)}
-            onChange={(value) => setValue("stoolAmount", value)}
-          />
-          <SelectField
-            label={fieldLabels.stoolShape}
-            value={data.stoolShape as string | undefined}
-            placeholder="选择形状"
-            options={dictionaryOptions(config, "diaper_shape", data.stoolShape as string)}
-            onChange={(value) => setValue("stoolShape", value)}
-          />
-          <SelectField
-            label={fieldLabels.stoolColor}
-            value={data.stoolColor as string | undefined}
-            placeholder="选择颜色"
-            options={dictionaryOptions(config, "diaper_color", data.stoolColor as string)}
-            onChange={(value) => setValue("stoolColor", value)}
-          />
-        </div>
-      )}
+      {!flowTypeStep && (
+        <>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="occurred-at">
+              发生时间
+            </label>
+            <div className="date-input-wrap">
+              <span aria-hidden="true" className="i-lucide-calendar-clock date-input-icon" />
+              <input
+                className="text-input date-input"
+                id="occurred-at"
+                required
+                type="datetime-local"
+                value={occurredAt}
+                onChange={(event) => setOccurredAt(event.target.value)}
+              />
+            </div>
+            <span className="field-hint">默认当前时间，可修改为补记时间</span>
+          </div>
 
-      {type === "temperature" && (
-        <NumberInputField
-          label={fieldLabels.celsius}
-          min={30}
-          step={0.1}
-          value={data.celsius as number | undefined}
-          onChange={(value) => setValue("celsius", value)}
-        />
-      )}
+          {visibleFields && visibleFields.length > 0 && (
+            <div className="form-grid record-fields-grid">
+              {visibleFields.map((field) => {
+                if (field.kind === "number") {
+                  return (
+                    <NumberInputField
+                      field={field}
+                      key={field.id}
+                      value={data[field.key] as number | undefined}
+                      onChange={(value) => setValue(field.key, value)}
+                    />
+                  );
+                }
+                if (field.kind === "text") {
+                  return (
+                    <TextInputField
+                      field={field}
+                      key={field.id}
+                      value={data[field.key] as string | undefined}
+                      onChange={(value) => setValue(field.key, value)}
+                    />
+                  );
+                }
+                return (
+                  <SelectField
+                    field={field}
+                    key={field.id}
+                    value={data[field.key] as string | undefined}
+                    onChange={(value) => setValue(field.key, value)}
+                  />
+                );
+              })}
+            </div>
+          )}
 
-      {type === "special_event" && (
-        <SelectField
-          label={fieldLabels.eventType}
-          value={data.eventType as string | undefined}
-          placeholder="选择事件类型"
-          options={dictionaryOptions(config, "special_event", data.eventType as string)}
-          onChange={(value) => setValue("eventType", value)}
-        />
+          <div className="field-stack">
+            <label className="field-label" htmlFor="record-note">
+              备注（必填）
+            </label>
+            <textarea
+              aria-label="备注（必填）"
+              className="text-input note-input"
+              id="record-note"
+              placeholder="补充当时的情况，方便家人理解"
+              required
+              value={(data.note as string | undefined) ?? ""}
+              onChange={(event) => setValue("note", event.target.value)}
+            />
+          </div>
+        </>
       )}
-
-      <div className="field-stack">
-        <label className="field-label" htmlFor="record-note">
-          备注{type === "special_event" ? "（必填）" : ""}
-        </label>
-        <textarea
-          className="text-input note-input"
-          id="record-note"
-          placeholder={type === "special_event" ? "用一句话记录这件事" : "没有备注也可以留空"}
-          required={type === "special_event"}
-          value={(data.note as string | undefined) ?? ""}
-          onChange={(event) => setValue("note", event.target.value)}
-        />
-      </div>
 
       {error && (
         <p className="error-message" role="alert">
@@ -414,13 +530,25 @@ export default function RecordEditor({
         </p>
       )}
 
-      <div className="editor-actions">
-        <button className="secondary-button" type="button" onClick={onCancel}>
-          取消
-        </button>
-        <button className="primary-button" disabled={saving} type="submit">
-          {saving ? "保存中…" : "保存"}
-        </button>
+      <div className={`editor-actions ${flow && !editing ? "record-flow-actions" : ""}`}>
+        {flow && !editing && flowStep === 1 ? (
+          <Button className="secondary-button" type="button" onClick={retreatFlow}>
+            <span aria-hidden="true" className="i-lucide-arrow-left" />
+            上一步
+          </Button>
+        ) : (
+          <Button className="secondary-button" type="button" onClick={onCancel}>
+            <span aria-hidden="true" className="i-lucide-arrow-left" />
+            {flow && !editing ? "返回时间线" : "取消"}
+          </Button>
+        )}
+        <Button className="primary-button" disabled={saving || !type} type="submit">
+          {flowTypeStep ? "下一步" : saving ? "保存中…" : "保存"}
+          <span
+            aria-hidden="true"
+            className={flowTypeStep ? "i-lucide-arrow-right" : "i-lucide-check"}
+          />
+        </Button>
       </div>
     </form>
   );

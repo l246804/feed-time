@@ -110,9 +110,78 @@ CREATE INDEX IF NOT EXISTS idx_caregiver_session_household ON caregiver_session(
 CREATE INDEX IF NOT EXISTS idx_caregiver_session_caregiver ON caregiver_session(caregiver_id);
 `;
 
+const RECORD_DEFAULTS_MIGRATION = `
+ALTER TABLE household_config ADD COLUMN milk_default_ml INTEGER NOT NULL DEFAULT 10 CHECK (milk_default_ml >= 0);
+ALTER TABLE household_config ADD COLUMN water_default_ml INTEGER NOT NULL DEFAULT 10 CHECK (water_default_ml >= 0);
+`;
+
+const DYNAMIC_RECORD_TYPES_MIGRATION = `
+CREATE TABLE IF NOT EXISTS record_type_definition (
+  id TEXT PRIMARY KEY,
+  household_id TEXT NOT NULL,
+  type_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'notebook-pen',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (household_id, type_key),
+  FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS record_field_definition (
+  id TEXT PRIMARY KEY,
+  record_type_id TEXT NOT NULL,
+  field_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('number', 'text', 'dictionary')),
+  required INTEGER NOT NULL DEFAULT 0 CHECK (required IN (0, 1)),
+  unit TEXT,
+  step REAL,
+  default_value TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (record_type_id, field_key),
+  FOREIGN KEY (record_type_id) REFERENCES record_type_definition(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS record_field_option (
+  id TEXT PRIMARY KEY,
+  record_field_id TEXT NOT NULL,
+  option_key TEXT NOT NULL,
+  label TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (record_field_id, option_key),
+  FOREIGN KEY (record_field_id) REFERENCES record_field_definition(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_record_type_household_order
+  ON record_type_definition(household_id, sort_order, name);
+CREATE INDEX IF NOT EXISTS idx_record_field_type_order
+  ON record_field_definition(record_type_id, sort_order, name);
+CREATE INDEX IF NOT EXISTS idx_record_field_option_order
+  ON record_field_option(record_field_id, sort_order, label);
+`;
+
+const LEGACY_DICTIONARY_IMPORT_MIGRATION = `
+ALTER TABLE record_type_definition
+  ADD COLUMN legacy_dictionary_synced INTEGER NOT NULL DEFAULT 0
+  CHECK (legacy_dictionary_synced IN (0, 1));
+`;
+
 const MIGRATIONS = [
   { version: "0001-canonical-schema", sql: CANONICAL_SCHEMA },
   { version: "0002-caregiver-sessions", sql: SESSION_MIGRATION },
+  { version: "0003-record-defaults", sql: RECORD_DEFAULTS_MIGRATION },
+  { version: "0004-dynamic-record-types", sql: DYNAMIC_RECORD_TYPES_MIGRATION },
+  { version: "0005-legacy-dictionary-import", sql: LEGACY_DICTIONARY_IMPORT_MIGRATION },
 ];
 
 async function initSchema(db: AppDatabase): Promise<void> {

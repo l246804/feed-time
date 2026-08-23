@@ -1,6 +1,6 @@
 import { Button } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
-import { Drawer } from "@base-ui/react/drawer";
+import { Select } from "@base-ui/react/select";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   ApiError,
@@ -9,6 +9,7 @@ import {
   createHousehold,
   fetchBabies,
   fetchConfig,
+  fetchRecordTypes,
   fetchRecords,
   joinHousehold,
   loadBabyId,
@@ -18,10 +19,20 @@ import {
 } from "./api";
 import RecordDetail from "./components/RecordDetail";
 import RecordEditor from "./components/RecordEditor";
+import RecordFlowView from "./components/RecordFlowView";
+import AppPage from "./components/AppPage";
 import RecordTimeline from "./components/RecordTimeline";
+import RecordTypeEditorView from "./components/RecordTypeEditorView";
 import SettingsView from "./components/SettingsView";
 import StatsView from "./components/StatsView";
-import type { Baby, HouseholdConfig, RecordItem, Session } from "./types/app";
+import type {
+  Baby,
+  HouseholdConfig,
+  RecordItem,
+  RecordSnapshot,
+  RecordTypeDefinition,
+  Session,
+} from "./types/app";
 
 type ThemeMode = "light" | "dark";
 type AppView = "timeline" | "stats" | "settings";
@@ -34,6 +45,77 @@ function getInitialTheme(): ThemeMode {
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-color-scheme: dark)").matches;
   return prefersDark ? "dark" : "light";
+}
+
+const RECORD_FLOW_QUERY = "new-record";
+const RECORD_TYPE_EDITOR_QUERY = "new-record-type";
+
+function mainViewFromLocation(): AppView {
+  if (typeof window === "undefined") return "timeline";
+  const view = new URL(window.location.href).searchParams.get("view");
+  return view === "stats" || view === "settings" ? view : "timeline";
+}
+
+function mainViewUrl(view: AppView): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("step");
+  url.searchParams.delete("recordId");
+  if (view === "timeline") url.searchParams.delete("view");
+  else url.searchParams.set("view", view);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function recordRouteFromLocation(): { page: "detail" | "edit"; recordId: string } | null {
+  if (typeof window === "undefined") return null;
+  const url = new URL(window.location.href);
+  const view = url.searchParams.get("view");
+  const recordId = url.searchParams.get("recordId");
+  if (!recordId || (view !== "record" && view !== "edit-record")) return null;
+  return { page: view === "edit-record" ? "edit" : "detail", recordId };
+}
+
+function recordRouteUrl(recordId: string, page: "detail" | "edit"): string {
+  const url = new URL(window.location.href);
+  url.searchParams.set("view", page === "edit" ? "edit-record" : "record");
+  url.searchParams.set("recordId", recordId);
+  url.searchParams.delete("step");
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function isRecordFlowLocation(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    new URL(window.location.href).searchParams.get("view") === RECORD_FLOW_QUERY
+  );
+}
+
+function isRecordTypeEditorLocation(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    new URL(window.location.href).searchParams.get("view") === RECORD_TYPE_EDITOR_QUERY
+  );
+}
+
+function recordTypeEditorUrl(open: boolean): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("recordId");
+  url.searchParams.delete("step");
+  if (open) url.searchParams.set("view", RECORD_TYPE_EDITOR_QUERY);
+  else url.searchParams.set("view", "settings");
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function recordFlowUrl(open: boolean): string {
+  const url = new URL(window.location.href);
+  if (open) {
+    url.searchParams.set("view", RECORD_FLOW_QUERY);
+    url.searchParams.delete("step");
+    url.searchParams.delete("recordId");
+  } else {
+    url.searchParams.delete("view");
+    url.searchParams.delete("step");
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 function ThemeToggle({ theme, onChange }: { theme: ThemeMode; onChange: () => void }) {
@@ -331,26 +413,66 @@ function AddBabyDialog({
   );
 }
 
+function BabySwitcher({
+  babies,
+  babyId,
+  onChange,
+}: {
+  babies: Baby[];
+  babyId: string | null;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <Select.Root
+      itemToStringLabel={(id) => babies.find((baby) => baby.id === id)?.name ?? String(id)}
+      value={babyId ?? null}
+      onValueChange={(next) => {
+        if (next !== null) onChange(String(next));
+      }}
+    >
+      <Select.Trigger aria-label="选择宝宝" className="baby-select-trigger">
+        <span aria-hidden="true" className="i-lucide-baby" />
+        <Select.Value className="select-value" placeholder="选择宝宝" />
+        <Select.Icon>
+          <span aria-hidden="true" className="i-lucide-chevron-down" />
+        </Select.Icon>
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner className="select-positioner" sideOffset={4}>
+          <Select.Popup className="select-popup baby-select-popup">
+            <Select.List>
+              {babies.map((baby) => (
+                <Select.Item className="select-item" key={baby.id} value={baby.id}>
+                  <Select.ItemText>{baby.name}</Select.ItemText>
+                  <Select.ItemIndicator>
+                    <span aria-hidden="true" className="i-lucide-check" />
+                  </Select.ItemIndicator>
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
+  );
+}
+
 function AppTopBar({
   session,
   babies,
   babyId,
-  view,
   theme,
   onBabyChange,
   onAddBaby,
-  onViewChange,
   onSignOut,
   onThemeChange,
 }: {
   session: Session | null;
   babies: Baby[];
   babyId: string | null;
-  view: AppView;
   theme: ThemeMode;
   onBabyChange: (id: string) => void;
   onAddBaby: () => void;
-  onViewChange: (view: AppView) => void;
   onSignOut: () => void;
   onThemeChange: () => void;
 }) {
@@ -362,47 +484,22 @@ function AppTopBar({
       </a>
       {session && babies.length > 0 && (
         <div className="top-context">
-          <select
-            aria-label="选择宝宝"
-            className="baby-select"
-            value={babyId ?? ""}
-            onChange={(event) => onBabyChange(event.target.value)}
-          >
-            {babies.map((baby) => (
-              <option key={baby.id} value={baby.id}>
-                {baby.name}
-              </option>
-            ))}
-          </select>
+          {babies.length > 1 ? (
+            <BabySwitcher babies={babies} babyId={babyId} onChange={onBabyChange} />
+          ) : (
+            <span
+              aria-label={`当前宝宝：${babies[0].name}`}
+              className="current-baby-chip"
+              title="当前宝宝"
+            >
+              <span aria-hidden="true" className="i-lucide-baby" />
+              <span className="current-baby-name">{babies[0].name}</span>
+            </span>
+          )}
           <Button aria-label="添加宝宝" className="nav-button" onClick={onAddBaby} type="button">
             <span aria-hidden="true" className="i-lucide-user-round-plus" />
             <span className="nav-button-label">添加宝宝</span>
           </Button>
-          <nav className="main-nav" aria-label="主导航">
-            <Button
-              className={view === "timeline" ? "nav-button nav-button-active" : "nav-button"}
-              onClick={() => onViewChange("timeline")}
-              type="button"
-            >
-              时间线
-            </Button>
-            <Button
-              className={view === "stats" ? "nav-button nav-button-active" : "nav-button"}
-              onClick={() => onViewChange("stats")}
-              type="button"
-            >
-              统计
-            </Button>
-            <Button
-              aria-label="打开设置"
-              className={view === "settings" ? "nav-button nav-button-active" : "nav-button"}
-              onClick={() => onViewChange("settings")}
-              type="button"
-            >
-              <span aria-hidden="true" className="i-lucide-settings" />
-              <span className="nav-button-label">设置</span>
-            </Button>
-          </nav>
         </div>
       )}
       <div className="top-actions">
@@ -422,17 +519,74 @@ function AppTopBar({
   );
 }
 
+function BottomNavigation({
+  view,
+  onAdd,
+  onViewChange,
+}: {
+  view: AppView;
+  onAdd: () => void;
+  onViewChange: (view: AppView) => void;
+}) {
+  const items: Array<{
+    label: string;
+    icon: string;
+    active: boolean;
+    onClick: () => void;
+  }> = [
+    {
+      label: "记录",
+      icon: "i-lucide-list",
+      active: view === "timeline",
+      onClick: () => onViewChange("timeline"),
+    },
+    { label: "新增", icon: "i-lucide-plus", active: false, onClick: onAdd },
+    {
+      label: "统计",
+      icon: "i-lucide-chart-column",
+      active: view === "stats",
+      onClick: () => onViewChange("stats"),
+    },
+    {
+      label: "设置",
+      icon: "i-lucide-settings",
+      active: view === "settings",
+      onClick: () => onViewChange("settings"),
+    },
+  ];
+  return (
+    <nav aria-label="底部导航" className="bottom-navigation">
+      {items.map((item) => (
+        <Button
+          aria-current={item.active ? "page" : undefined}
+          aria-label={item.label}
+          className={item.active ? "bottom-nav-item bottom-nav-item-active" : "bottom-nav-item"}
+          key={item.label}
+          onClick={item.onClick}
+          type="button"
+        >
+          <span aria-hidden="true" className={item.icon} />
+          <span>{item.label}</span>
+        </Button>
+      ))}
+    </nav>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [session, setSession] = useState<Session | null>(loadSession);
   const [config, setConfig] = useState<HouseholdConfig | null>(null);
+  const [recordTypes, setRecordTypes] = useState<RecordTypeDefinition[]>([]);
   const [babies, setBabies] = useState<Baby[]>([]);
   const [babyId, setBabyId] = useState<string | null>(loadBabyId);
-  const [view, setView] = useState<AppView>("timeline");
+  const [view, setView] = useState<AppView>(mainViewFromLocation);
   const [showVoided, setShowVoided] = useState(true);
   const [records, setRecords] = useState<RecordItem[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<RecordItem | null>(null);
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [recordEdit, setRecordEdit] = useState<{ snapshot?: RecordSnapshot } | null>(null);
+  const [recordFlowOpen, setRecordFlowOpen] = useState(isRecordFlowLocation);
+  const [recordTypeEditorOpen, setRecordTypeEditorOpen] = useState(isRecordTypeEditorLocation);
   const [babyDialogOpen, setBabyDialogOpen] = useState(false);
   const [loadingContext, setLoadingContext] = useState(Boolean(session));
   const [loadingRecords, setLoadingRecords] = useState(false);
@@ -445,8 +599,29 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    function syncLocation(): void {
+      setRecordFlowOpen(isRecordFlowLocation());
+      setRecordTypeEditorOpen(isRecordTypeEditorLocation());
+      setView(mainViewFromLocation());
+      const recordRoute = recordRouteFromLocation();
+      if (recordRoute) {
+        const found = records.find((record) => record.id === recordRoute.recordId);
+        if (found) setSelectedRecord(found);
+        setRecordEdit(recordRoute.page === "edit" ? {} : null);
+      } else if (!isRecordFlowLocation() && !isRecordTypeEditorLocation()) {
+        setSelectedRecord(null);
+        setRecordEdit(null);
+      }
+    }
+    syncLocation();
+    window.addEventListener("popstate", syncLocation);
+    return () => window.removeEventListener("popstate", syncLocation);
+  }, [records]);
+
+  useEffect(() => {
     if (!session) {
       setConfig(null);
+      setRecordTypes([]);
       setBabies([]);
       setBabyId(null);
       setLoadingContext(false);
@@ -455,10 +630,15 @@ export default function App() {
     let active = true;
     setLoadingContext(true);
     setContextError("");
-    void Promise.all([fetchConfig(session.householdId), fetchBabies(session.householdId)])
-      .then(([nextConfig, nextBabies]) => {
+    void Promise.all([
+      fetchConfig(session.householdId),
+      fetchBabies(session.householdId),
+      fetchRecordTypes(session.householdId),
+    ])
+      .then(([nextConfig, nextBabies, nextRecordTypes]) => {
         if (!active) return;
         setConfig(nextConfig);
+        setRecordTypes(nextRecordTypes);
         setBabies(nextBabies);
         const storedBabyId = loadBabyId();
         const nextBabyId = nextBabies.some((baby) => baby.id === storedBabyId)
@@ -512,15 +692,107 @@ export default function App() {
     setView("timeline");
   }
 
+  function changeMainView(nextView: AppView): void {
+    if (view === nextView && !recordFlowOpen) return;
+    window.history.pushState(window.history.state, "", mainViewUrl(nextView));
+    setRecordFlowOpen(false);
+    setRecordTypeEditorOpen(false);
+    setView(nextView);
+  }
+
   function signOut(): void {
     clearSession();
     setSession(null);
     setConfig(null);
+    setRecordTypes([]);
     setBabies([]);
     setBabyId(null);
     setRecords([]);
     setSelectedRecord(null);
+    setRecordEdit(null);
+    setRecordFlowOpen(false);
+    setRecordTypeEditorOpen(false);
     setBabyDialogOpen(false);
+  }
+
+  function openRecordFlow(): void {
+    window.history.pushState(
+      { ...window.history.state, recordFlow: true, recordStep: undefined },
+      "",
+      recordFlowUrl(true),
+    );
+    setRecordFlowOpen(true);
+  }
+
+  function openRecordTypeEditor(): void {
+    window.history.pushState(
+      { ...window.history.state, recordTypeEditor: true },
+      "",
+      recordTypeEditorUrl(true),
+    );
+    setRecordTypeEditorOpen(true);
+  }
+
+  function closeRecordTypeEditor(): void {
+    if (window.history.state?.recordTypeEditor) window.history.back();
+    else {
+      window.history.replaceState(window.history.state, "", recordTypeEditorUrl(false));
+      setView("settings");
+    }
+    setRecordTypeEditorOpen(false);
+  }
+
+  function closeRecordFlow(): void {
+    if (window.history.state?.recordFlow) {
+      const distance = window.history.state.recordStep === "details" ? -2 : -1;
+      window.history.go(distance);
+      setRecordFlowOpen(false);
+      return;
+    }
+    window.history.replaceState(window.history.state, "", recordFlowUrl(false));
+    setRecordFlowOpen(false);
+  }
+
+  function openRecordDetail(record: RecordItem): void {
+    window.history.pushState(
+      { ...window.history.state, recordPage: "detail" },
+      "",
+      recordRouteUrl(record.id, "detail"),
+    );
+    setSelectedRecord(record);
+    setRecordEdit(null);
+  }
+
+  function closeRecordDetail(): void {
+    if (window.history.state?.recordPage) {
+      window.history.back();
+    } else {
+      window.history.replaceState(window.history.state, "", mainViewUrl("timeline"));
+    }
+    setSelectedRecord(null);
+    setRecordEdit(null);
+  }
+
+  function openRecordEdit(snapshot?: RecordSnapshot): void {
+    if (!selectedRecord) return;
+    window.history.pushState(
+      { ...window.history.state, recordPage: "edit" },
+      "",
+      recordRouteUrl(selectedRecord.id, "edit"),
+    );
+    setRecordEdit({ snapshot });
+  }
+
+  function closeRecordEdit(): void {
+    if (window.history.state?.recordPage === "edit") window.history.back();
+    else if (selectedRecord) {
+      window.history.replaceState(
+        { ...window.history.state, recordPage: "detail" },
+        "",
+        recordRouteUrl(selectedRecord.id, "detail"),
+      );
+    }
+    setRecordEdit(null);
   }
 
   function replaceRecord(nextRecord: RecordItem): void {
@@ -541,7 +813,7 @@ export default function App() {
       nextRecord,
       ...current.filter((record) => record.id !== nextRecord.id),
     ]);
-    setEditorOpen(false);
+    closeRecordFlow();
   }
 
   if (!session) {
@@ -554,12 +826,83 @@ export default function App() {
           onAddBaby={() => undefined}
           onSignOut={() => undefined}
           onThemeChange={() => setTheme(theme === "dark" ? "light" : "dark")}
-          onViewChange={setView}
           session={null}
           theme={theme}
-          view={view}
         />
         <OnboardingView onComplete={completeOnboarding} />
+      </div>
+    );
+  }
+
+  if (recordFlowOpen && config && babyId && babies.length > 0) {
+    return (
+      <div className="app-shell">
+        <RecordFlowView
+          baby={babies.find((baby) => baby.id === babyId) ?? babies[0]}
+          onCancel={closeRecordFlow}
+          onSaved={addRecord}
+          recordTypes={recordTypes}
+          session={session}
+        />
+      </div>
+    );
+  }
+
+  if (recordTypeEditorOpen) {
+    return (
+      <div className="app-shell">
+        <RecordTypeEditorView
+          onBack={closeRecordTypeEditor}
+          onSaved={(created) => {
+            setRecordTypes((current) => [...current, created]);
+            closeRecordTypeEditor();
+          }}
+          session={session}
+        />
+      </div>
+    );
+  }
+
+  if (selectedRecord && recordEdit) {
+    return (
+      <div className="app-shell">
+        <AppPage
+          backLabel="详情"
+          className="record-edit-page"
+          eyebrow="记录编辑"
+          onBack={closeRecordEdit}
+          title="编辑记录"
+        >
+          <div className="app-page-content record-flow-content">
+            <RecordEditor
+              babyId={selectedRecord.babyId}
+              record={selectedRecord}
+              recordTypes={recordTypes}
+              session={session}
+              snapshot={recordEdit.snapshot}
+              onCancel={closeRecordEdit}
+              onSaved={(saved) => {
+                replaceRecord(saved);
+                closeRecordEdit();
+              }}
+            />
+          </div>
+        </AppPage>
+      </div>
+    );
+  }
+
+  if (selectedRecord) {
+    return (
+      <div className="app-shell">
+        <RecordDetail
+          onBack={closeRecordDetail}
+          onEdit={openRecordEdit}
+          onUpdated={replaceRecord}
+          record={selectedRecord}
+          recordTypes={recordTypes}
+          session={session}
+        />
       </div>
     );
   }
@@ -577,10 +920,8 @@ export default function App() {
         onAddBaby={() => setBabyDialogOpen(true)}
         onSignOut={signOut}
         onThemeChange={() => setTheme(theme === "dark" ? "light" : "dark")}
-        onViewChange={setView}
         session={session}
         theme={theme}
-        view={view}
       />
       <main className="app-content" id="main-content">
         {loadingContext && <div className="loading-state">正在加载家庭数据…</div>}
@@ -603,7 +944,14 @@ export default function App() {
         {!loadingContext && !contextError && config && babies.length > 0 && babyId && (
           <>
             {view === "settings" && (
-              <SettingsView config={config} onConfigChange={setConfig} session={session} />
+              <SettingsView
+                config={config}
+                onAddRecordType={openRecordTypeEditor}
+                onConfigChange={setConfig}
+                onRecordTypesChange={setRecordTypes}
+                recordTypes={recordTypes}
+                session={session}
+              />
             )}
             {view === "stats" && (
               <StatsView
@@ -612,23 +960,17 @@ export default function App() {
               />
             )}
             {view === "timeline" && (
-              <div className="page-stack">
+              <div className="page-stack timeline-page">
                 <section className="page-heading timeline-heading">
                   <div>
-                    <p className="eyebrow">
-                      {babies.find((baby) => baby.id === babyId)?.name ?? "宝宝"}
-                    </p>
+                    <div className="timeline-baby-context">
+                      <span aria-hidden="true" className="i-lucide-baby" />
+                      <span>当前宝宝</span>
+                      <strong>{babies.find((baby) => baby.id === babyId)?.name ?? "宝宝"}</strong>
+                    </div>
                     <h1>记录时间线</h1>
                     <p className="muted-text">按发生日期查看照护记录，短时间内的记录会自动聚合。</p>
                   </div>
-                  <Button
-                    className="primary-button"
-                    onClick={() => setEditorOpen(true)}
-                    type="button"
-                  >
-                    <span aria-hidden="true" className="i-lucide-plus" />
-                    新增记录
-                  </Button>
                 </section>
                 <div className="timeline-toolbar">
                   <label className="check-label">
@@ -648,7 +990,12 @@ export default function App() {
                   </p>
                 )}
                 {!loadingRecords && !recordsError && (
-                  <RecordTimeline config={config} onSelect={setSelectedRecord} records={records} />
+                  <RecordTimeline
+                    config={config}
+                    onSelect={openRecordDetail}
+                    records={records}
+                    recordTypes={recordTypes}
+                  />
                 )}
               </div>
             )}
@@ -657,45 +1004,7 @@ export default function App() {
       </main>
 
       {config && babyId && (
-        <Drawer.Root open={editorOpen} onOpenChange={setEditorOpen}>
-          <Drawer.Portal>
-            <Drawer.Backdrop className="drawer-backdrop" />
-            <Drawer.Viewport className="drawer-viewport">
-              <Drawer.Popup className="drawer-popup editor-drawer">
-                <Drawer.Content>
-                  <Drawer.Title className="sr-only">新增记录</Drawer.Title>
-                  <div className="drawer-heading drawer-heading-compact">
-                    <h2>新增记录</h2>
-                    <Drawer.Close className="icon-button" aria-label="关闭新增记录">
-                      <span aria-hidden="true" className="i-lucide-x" />
-                    </Drawer.Close>
-                  </div>
-                  <RecordEditor
-                    key={editorOpen ? "new-record-open" : "new-record-closed"}
-                    babyId={babyId}
-                    config={config}
-                    onCancel={() => setEditorOpen(false)}
-                    onSaved={addRecord}
-                    session={session}
-                  />
-                </Drawer.Content>
-              </Drawer.Popup>
-            </Drawer.Viewport>
-          </Drawer.Portal>
-        </Drawer.Root>
-      )}
-
-      {config && (
-        <RecordDetail
-          config={config}
-          onOpenChange={(open) => {
-            if (!open) setSelectedRecord(null);
-          }}
-          onUpdated={replaceRecord}
-          open={selectedRecord !== null}
-          record={selectedRecord}
-          session={session}
-        />
+        <BottomNavigation onAdd={openRecordFlow} onViewChange={changeMainView} view={view} />
       )}
 
       <AddBabyDialog

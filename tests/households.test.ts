@@ -26,6 +26,8 @@ describe("家庭、宝宝与服务端配置", () => {
     expect(created.data.caregiver.nickname).toBe("妈妈");
     expect(created.data.sessionToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(created.data.config.mlStep).toBe(5);
+    expect(created.data.config.milkDefaultMl).toBe(10);
+    expect(created.data.config.waterDefaultMl).toBe(10);
     expect(created.data.config.groupWindowMinutes).toBe(5);
     expect(created.data.config.dictionaries.diaper_amount[1].isDefault).toBe(true);
     expect(created.data.config.dictionaries.diaper_amount[0].sortOrder).toBeLessThan(

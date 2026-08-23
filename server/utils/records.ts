@@ -4,6 +4,7 @@ import { getBaby } from "./babies";
 import { getHouseholdConfig, type HouseholdConfig } from "./config";
 import { ensureSchema, getDb, withTransaction } from "./db";
 import { caregiverBelongsToHousehold, getCaregiver } from "./households";
+import { isReadOnlyLegacyRecordType, validateConfiguredRecordData } from "./record-types";
 import {
   optionalIsoTime,
   optionalNonNegativeNumber,
@@ -16,7 +17,8 @@ import {
 } from "./validation";
 
 export const RECORD_TYPES = ["feed", "diaper", "temperature", "special_event"] as const;
-export type RecordType = (typeof RECORD_TYPES)[number];
+type LegacyRecordType = (typeof RECORD_TYPES)[number];
+export type RecordType = string;
 export type RecordStatus = "active" | "voided";
 export type RecordData = Record<string, string | number>;
 
@@ -89,14 +91,21 @@ function asRecordData(value: unknown): Record<string, unknown> {
 }
 
 export function validateRecordType(value: unknown): RecordType {
-  if (typeof value !== "string" || !RECORD_TYPES.includes(value as RecordType)) {
+  if (typeof value !== "string" || value.trim().length === 0 || value.length > 100) {
     throw createError({ statusCode: 400, statusMessage: "记录类型无效" });
   }
-  return value as RecordType;
+  return value.trim();
 }
 
-function normaliseKeys(type: RecordType, input: Record<string, unknown>): Record<string, unknown> {
-  const aliases: Record<RecordType, Record<string, string>> = {
+function isLegacyRecordType(type: string): type is LegacyRecordType {
+  return RECORD_TYPES.includes(type as LegacyRecordType);
+}
+
+function normaliseKeys(
+  type: LegacyRecordType,
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  const aliases: Record<LegacyRecordType, Record<string, string>> = {
     feed: {
       breast_min: "breastMinutes",
       bottle_ml: "bottleBreastMilkMl",
@@ -190,17 +199,34 @@ function preservedDictionaryValuesFromRows(
   );
 }
 
+function historicalConfiguredValuesFromRows(
+  rows: { data_json: string }[],
+): Record<string, Array<string | number>> {
+  const values = new Map<string, Set<string | number>>();
+  for (const row of rows) {
+    const data = JSON.parse(row.data_json) as Record<string, unknown>;
+    for (const [field, value] of Object.entries(data)) {
+      if (field === "note" || (typeof value !== "string" && typeof value !== "number")) continue;
+      const fieldValues = values.get(field) ?? new Set<string | number>();
+      fieldValues.add(value);
+      values.set(field, fieldValues);
+    }
+  }
+  return Object.fromEntries(
+    [...values.entries()].map(([field, fieldValues]) => [field, [...fieldValues]]),
+  );
+}
+
 export function validateRecordData(
-  type: RecordType,
+  type: LegacyRecordType,
   value: unknown,
   mlStep: number,
   dictionaries?: HouseholdConfig["dictionaries"],
   preservedDictionaryValues?: Record<string, string[]>,
 ): RecordData {
   const input = normaliseKeys(type, asRecordData(value));
-  const result: RecordData = {};
-  const note = optionalText(input.note, "备注");
-  if (note) result.note = note;
+  const note = requireText(input.note, "备注");
+  const result: RecordData = { note };
 
   if (type === "feed") {
     const feedFields = [
@@ -244,7 +270,6 @@ export function validateRecordData(
       dictionaries,
       preservedDictionaryValues,
     );
-    if (!note) throw createError({ statusCode: 400, statusMessage: "特殊事件必须填写备注" });
   }
 
   if (Object.keys(result).filter((key) => key !== "note").length === 0) {
@@ -308,7 +333,28 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
   const occurredAt = input.occurredAt
     ? requireIsoTime(input.occurredAt, "发生时间")
     : new Date().toISOString();
-  const data = validateRecordData(input.type, input.data, config.mlStep, config.dictionaries);
+  const configuredData = await validateConfiguredRecordData({
+    householdId: input.householdId,
+    typeKey: input.type,
+    value: input.data,
+    mode: "create",
+  });
+  if (configuredData === null) {
+    if (isReadOnlyLegacyRecordType(input.type)) {
+      throw createError({ statusCode: 400, statusMessage: "旧版记录类型只用于查看历史" });
+    }
+    if (!isLegacyRecordType(input.type)) {
+      throw createError({ statusCode: 400, statusMessage: "记录类型无效" });
+    }
+  }
+  const data =
+    configuredData ??
+    validateRecordData(
+      input.type as LegacyRecordType,
+      input.data,
+      config.mlStep,
+      config.dictionaries,
+    );
   const now = new Date().toISOString();
   const id = randomUUID();
 
@@ -399,13 +445,27 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
     `,
   );
   const preservedDictionaryValues = preservedDictionaryValuesFromRows(revisionRows);
-  const data = validateRecordData(
-    current.type,
-    input.data,
-    config.mlStep,
-    config.dictionaries,
-    preservedDictionaryValues,
-  );
+  const historicalValues = historicalConfiguredValuesFromRows(revisionRows);
+  const configuredData = await validateConfiguredRecordData({
+    householdId: input.householdId,
+    typeKey: current.type,
+    value: input.data,
+    mode: "edit",
+    currentData: current.data,
+    historicalValues,
+  });
+  if (configuredData === null && !isLegacyRecordType(current.type)) {
+    throw createError({ statusCode: 400, statusMessage: "记录类型无效" });
+  }
+  const data =
+    configuredData ??
+    validateRecordData(
+      current.type as LegacyRecordType,
+      input.data,
+      config.mlStep,
+      config.dictionaries,
+      preservedDictionaryValues,
+    );
   const now = new Date().toISOString();
   const nextVersion = current.version + 1;
 

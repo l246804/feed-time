@@ -1,20 +1,20 @@
 import { Button } from "@base-ui/react/button";
 import { NumberField } from "@base-ui/react/number-field";
-import { useEffect, useMemo, useState } from "react";
-import { addDictionaryItem, ApiError, updateConfig, updateDictionaryItem } from "../api";
-import type { DictionaryItem, DictionaryKind, HouseholdConfig, Session } from "../types/app";
-
-const dictionaryLabels: Record<DictionaryKind, string> = {
-  diaper_amount: "尿布量",
-  diaper_shape: "大便形状",
-  diaper_color: "大便颜色",
-  special_event: "特殊事件",
-};
-
-interface DraftItem {
-  label: string;
-  sortOrder: number;
-}
+import { useEffect, useState } from "react";
+import {
+  ApiError,
+  updateConfig,
+  updateRecordField,
+  updateRecordFieldOption,
+  updateRecordType,
+} from "../api";
+import { isReadOnlyLegacyRecordType, recordTypeIconClass } from "../domain/record-catalog";
+import type {
+  HouseholdConfig,
+  RecordFieldDefinition,
+  RecordTypeDefinition,
+  Session,
+} from "../types/app";
 
 function NumberSetting({
   label,
@@ -54,123 +54,178 @@ function NumberSetting({
   );
 }
 
-function dictionaryItems(config: HouseholdConfig, kind: DictionaryKind): DictionaryItem[] {
-  return [...config.dictionaries[kind]].sort(
-    (left, right) => left.sortOrder - right.sortOrder || left.label.localeCompare(right.label),
-  );
+function fieldKindLabel(field: RecordFieldDefinition): string {
+  if (field.kind === "number") return "数值";
+  if (field.kind === "text") return "文本";
+  return "字典";
+}
+
+function fieldDescription(field: RecordFieldDefinition): string {
+  return [field.name, fieldKindLabel(field), field.unit, field.required ? "必填" : undefined]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export default function SettingsView({
   session,
   config,
+  recordTypes,
   onConfigChange,
+  onRecordTypesChange,
+  onAddRecordType,
 }: {
   session: Session;
   config: HouseholdConfig;
+  recordTypes: RecordTypeDefinition[];
   onConfigChange: (config: HouseholdConfig) => void;
+  onRecordTypesChange: (
+    update: (recordTypes: RecordTypeDefinition[]) => RecordTypeDefinition[],
+  ) => void;
+  onAddRecordType: () => void;
 }) {
-  const [mlStep, setMlStep] = useState(config.mlStep);
   const [groupWindowMinutes, setGroupWindowMinutes] = useState(config.groupWindowMinutes);
-  const [drafts, setDrafts] = useState<Record<string, DraftItem>>({});
-  const [newKind, setNewKind] = useState<DictionaryKind>("special_event");
-  const [newLabel, setNewLabel] = useState("");
-  const [newSortOrder, setNewSortOrder] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  useEffect(() => {
-    setMlStep(config.mlStep);
-    setGroupWindowMinutes(config.groupWindowMinutes);
-    setDrafts(
-      Object.fromEntries(
-        Object.values(config.dictionaries)
-          .flat()
-          .map((item) => [item.id, { label: item.label, sortOrder: item.sortOrder }]),
-      ),
-    );
-  }, [config]);
+  useEffect(() => setGroupWindowMinutes(config.groupWindowMinutes), [config.groupWindowMinutes]);
 
-  const allItems = useMemo(() => Object.values(config.dictionaries).flat(), [config]);
+  function setSaving(id: string, saving: boolean): void {
+    setSavingIds((current) => {
+      const next = new Set(current);
+      if (saving) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
 
   function showError(cause: unknown): void {
     setMessage("");
     setError(cause instanceof ApiError ? cause.message : "保存失败，请稍后重试");
   }
 
-  async function saveConfig(): Promise<void> {
-    setSaving(true);
+  async function saveTimelineRule(): Promise<void> {
+    setSaving("config", true);
     setError("");
     setMessage("");
     try {
-      const next = await updateConfig(session.householdId, { mlStep, groupWindowMinutes });
+      const next = await updateConfig(session.householdId, { groupWindowMinutes });
       onConfigChange(next);
-      setMessage("配置已保存");
+      setMessage("记录规则已保存");
     } catch (cause) {
       showError(cause);
     } finally {
-      setSaving(false);
+      setSaving("config", false);
     }
   }
 
-  async function saveItem(item: DictionaryItem): Promise<void> {
-    const draft = drafts[item.id];
-    if (!draft) return;
-    setSaving(true);
+  async function toggleType(recordType: RecordTypeDefinition): Promise<void> {
+    setSaving(recordType.id, true);
     setError("");
     setMessage("");
     try {
-      const next = await updateDictionaryItem(session.householdId, item.id, {
-        label: draft.label,
-        sortOrder: draft.sortOrder,
+      const updated = await updateRecordType(session.householdId, recordType.id, {
+        enabled: !recordType.enabled,
       });
-      onConfigChange(next);
-      setMessage("字典已保存");
+      onRecordTypesChange((current) =>
+        current.map((candidate) =>
+          candidate.id === updated.id ? { ...candidate, enabled: updated.enabled } : candidate,
+        ),
+      );
+      setMessage(updated.enabled ? `${updated.name}已启用` : `${updated.name}已停用`);
     } catch (cause) {
       showError(cause);
     } finally {
-      setSaving(false);
+      setSaving(recordType.id, false);
     }
   }
 
-  async function toggleItem(item: DictionaryItem, key: "enabled" | "isDefault"): Promise<void> {
-    setSaving(true);
-    setError("");
-    setMessage("");
-    try {
-      const next = await updateDictionaryItem(session.householdId, item.id, { [key]: !item[key] });
-      onConfigChange(next);
-      setMessage("字典已保存");
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      setSaving(false);
-    }
+  function replaceRecordField(updated: RecordTypeDefinition, fieldId: string): void {
+    const updatedField = updated.fields.find((field) => field.id === fieldId);
+    if (!updatedField) return;
+    onRecordTypesChange((current) =>
+      current.map((recordType) =>
+        recordType.id === updated.id
+          ? {
+              ...recordType,
+              fields: recordType.fields.map((field) =>
+                field.id === updatedField.id ? { ...field, enabled: updatedField.enabled } : field,
+              ),
+            }
+          : recordType,
+      ),
+    );
   }
 
-  async function createItem(event: React.FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (!newLabel.trim()) {
-      setError("请填写字典名称");
-      return;
-    }
-    setSaving(true);
+  function replaceRecordFieldOption(
+    updated: RecordTypeDefinition,
+    fieldId: string,
+    optionId: string,
+  ): void {
+    const updatedField = updated.fields.find((field) => field.id === fieldId);
+    const updatedOption = updatedField?.options.find((option) => option.id === optionId);
+    if (!updatedOption) return;
+    onRecordTypesChange((current) =>
+      current.map((recordType) =>
+        recordType.id === updated.id
+          ? {
+              ...recordType,
+              fields: recordType.fields.map((field) =>
+                field.id === fieldId
+                  ? {
+                      ...field,
+                      options: field.options.map((option) =>
+                        option.id === updatedOption.id ? updatedOption : option,
+                      ),
+                    }
+                  : field,
+              ),
+            }
+          : recordType,
+      ),
+    );
+  }
+
+  async function toggleField(
+    recordType: RecordTypeDefinition,
+    field: RecordFieldDefinition,
+  ): Promise<void> {
+    setSaving(field.id, true);
     setError("");
     setMessage("");
     try {
-      const next = await addDictionaryItem(session.householdId, {
-        kind: newKind,
-        label: newLabel.trim(),
-        sortOrder: newSortOrder,
+      const updated = await updateRecordField(session.householdId, field.id, {
+        enabled: !field.enabled,
       });
-      onConfigChange(next);
-      setNewLabel("");
-      setNewSortOrder(0);
-      setMessage("字典已添加");
+      replaceRecordField(updated, field.id);
+      setMessage(`${recordType.name}的“${field.name}”已${field.enabled ? "停用" : "启用"}`);
     } catch (cause) {
       showError(cause);
     } finally {
-      setSaving(false);
+      setSaving(field.id, false);
+    }
+  }
+
+  async function toggleOption(
+    recordType: RecordTypeDefinition,
+    field: RecordFieldDefinition,
+    option: RecordFieldDefinition["options"][number],
+  ): Promise<void> {
+    setSaving(option.id, true);
+    setError("");
+    setMessage("");
+    try {
+      const updated = await updateRecordFieldOption(session.householdId, option.id, {
+        enabled: !option.enabled,
+      });
+      replaceRecordFieldOption(updated, field.id, option.id);
+      setMessage(
+        `${recordType.name} · ${field.name}的“${option.label}”已${option.enabled ? "停用" : "启用"}`,
+      );
+    } catch (cause) {
+      showError(cause);
+    } finally {
+      setSaving(option.id, false);
     }
   }
 
@@ -180,19 +235,122 @@ export default function SettingsView({
         <div>
           <p className="eyebrow">家庭设置</p>
           <h1>记录配置</h1>
-          <p className="muted-text">配置会保存在服务端，家庭成员使用同一套默认值。</p>
+          <p className="muted-text">家庭成员共用这里的记录类型和填写规则。</p>
         </div>
       </section>
 
-      <section className="settings-card" aria-labelledby="record-settings-title">
+      <section className="settings-card" aria-labelledby="record-types-title">
         <div className="section-heading">
           <div>
-            <h2 id="record-settings-title">记录规则</h2>
-            <p>喂养输入步进和时间线聚合窗口都可以调整。</p>
+            <h2 id="record-types-title">记录类型</h2>
+            <p>每个类型可包含数值、文本和字典字段；每条记录都会要求填写备注。</p>
+          </div>
+          <Button className="primary-button compact-button" onClick={onAddRecordType} type="button">
+            <span aria-hidden="true" className="i-lucide-plus" />
+            新增记录类型
+          </Button>
+        </div>
+
+        <div className="record-type-settings-list">
+          {recordTypes.map((recordType) => {
+            const readOnly = isReadOnlyLegacyRecordType(recordType.key);
+            return (
+              <article className="record-type-settings-row" key={recordType.id}>
+                <div className="record-type-settings-icon" aria-hidden="true">
+                  <span className={recordTypeIconClass(recordType.icon)} />
+                </div>
+                <div className="record-type-settings-main">
+                  <div className="record-type-settings-heading">
+                    <strong>{recordType.name}</strong>
+                    <span
+                      className={
+                        recordType.enabled ? "status-pill" : "status-pill status-pill-muted"
+                      }
+                    >
+                      {readOnly ? "历史只读" : recordType.enabled ? "启用" : "停用"}
+                    </span>
+                  </div>
+                  <div className="record-type-field-list">
+                    {recordType.fields.length === 0 ? (
+                      <span>仅备注</span>
+                    ) : (
+                      recordType.fields.map((field) => (
+                        <div className="record-field-settings-row" key={field.id}>
+                          <div className="record-field-settings-main">
+                            <span className="field-summary-chip">
+                              {fieldDescription(field)}
+                              {field.enabled ? "" : " · 已停用"}
+                            </span>
+                            {field.kind === "dictionary" && (
+                              <div className="record-option-settings-list">
+                                {field.options.map((option) => (
+                                  <Button
+                                    aria-label={`${option.enabled ? "停用" : "启用"}选项${option.label}`}
+                                    aria-pressed={option.enabled}
+                                    className={
+                                      option.enabled
+                                        ? "field-option-toggle"
+                                        : "field-option-toggle field-option-toggle-disabled"
+                                    }
+                                    disabled={readOnly || savingIds.has(option.id)}
+                                    key={option.id}
+                                    onClick={() => void toggleOption(recordType, field, option)}
+                                    type="button"
+                                  >
+                                    {option.label}
+                                  </Button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          {!readOnly && (
+                            <Button
+                              aria-label={`${field.enabled ? "停用" : "启用"}字段${field.name}`}
+                              className="icon-button compact-icon-button"
+                              disabled={savingIds.has(field.id)}
+                              onClick={() => void toggleField(recordType, field)}
+                              type="button"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={field.enabled ? "i-lucide-eye-off" : "i-lucide-eye"}
+                              />
+                            </Button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+                {!readOnly && (
+                  <Button
+                    aria-label={`${recordType.enabled ? "停用" : "启用"}${recordType.name}`}
+                    className="secondary-button compact-button"
+                    disabled={savingIds.has(recordType.id)}
+                    onClick={() => void toggleType(recordType)}
+                    type="button"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={recordType.enabled ? "i-lucide-eye-off" : "i-lucide-eye"}
+                    />
+                    {recordType.enabled ? "停用" : "启用"}
+                  </Button>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="settings-card" aria-labelledby="timeline-rule-title">
+        <div className="section-heading">
+          <div>
+            <h2 id="timeline-rule-title">时间线</h2>
+            <p>相近时间的记录会在列表中归为一组。</p>
           </div>
         </div>
         <div className="form-grid settings-grid">
-          <NumberSetting label="ml 步进" max={100} min={1} value={mlStep} onChange={setMlStep} />
           <NumberSetting
             label="时间线聚合（分钟）"
             max={120}
@@ -203,141 +361,15 @@ export default function SettingsView({
         </div>
         <div className="settings-actions">
           <Button
-            className="primary-button"
-            disabled={saving}
-            onClick={() => void saveConfig()}
+            className="secondary-button"
+            disabled={savingIds.has("config")}
+            onClick={() => void saveTimelineRule()}
             type="button"
           >
             <span aria-hidden="true" className="i-lucide-save" />
-            保存配置
+            保存规则
           </Button>
         </div>
-      </section>
-
-      <section className="settings-card" aria-labelledby="dictionary-title">
-        <div className="section-heading">
-          <div>
-            <h2 id="dictionary-title">字典</h2>
-            <p>统一维护选项、顺序和默认项；默认项只影响新建记录。</p>
-          </div>
-          <span className="muted-text">{allItems.length} 项</span>
-        </div>
-
-        <div className="dictionary-groups">
-          {(Object.keys(dictionaryLabels) as DictionaryKind[]).map((kind) => (
-            <section className="dictionary-group" key={kind} aria-labelledby={`dictionary-${kind}`}>
-              <h3 id={`dictionary-${kind}`}>{dictionaryLabels[kind]}</h3>
-              <div className="dictionary-list">
-                {dictionaryItems(config, kind).map((item) => {
-                  const draft = drafts[item.id] ?? { label: item.label, sortOrder: item.sortOrder };
-                  return (
-                    <div className="dictionary-row" key={item.id}>
-                      <div className="dictionary-inputs">
-                        <input
-                          aria-label={`${item.label}名称`}
-                          className="text-input"
-                          value={draft.label}
-                          onChange={(event) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [item.id]: { ...draft, label: event.target.value },
-                            }))
-                          }
-                        />
-                        <input
-                          aria-label={`${item.label}顺序`}
-                          className="text-input order-input"
-                          min={0}
-                          type="number"
-                          value={draft.sortOrder}
-                          onChange={(event) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [item.id]: { ...draft, sortOrder: Number(event.target.value) },
-                            }))
-                          }
-                        />
-                      </div>
-                      <div className="dictionary-actions">
-                        {item.isDefault && <span className="status-pill">默认</span>}
-                        {!item.enabled && (
-                          <span className="status-pill status-pill-muted">停用</span>
-                        )}
-                        <Button
-                          aria-label={`保存${item.label}`}
-                          className="icon-button"
-                          disabled={saving}
-                          onClick={() => void saveItem(item)}
-                          type="button"
-                        >
-                          <span aria-hidden="true" className="i-lucide-save" />
-                        </Button>
-                        <Button
-                          aria-label={`${item.label}${item.enabled ? "停用" : "启用"}`}
-                          className="icon-button"
-                          disabled={saving}
-                          onClick={() => void toggleItem(item, "enabled")}
-                          type="button"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={item.enabled ? "i-lucide-eye-off" : "i-lucide-eye"}
-                          />
-                        </Button>
-                        {!item.isDefault && item.enabled && (
-                          <Button
-                            aria-label={`设${item.label}为默认`}
-                            className="icon-button"
-                            disabled={saving}
-                            onClick={() => void toggleItem(item, "isDefault")}
-                            type="button"
-                          >
-                            <span aria-hidden="true" className="i-lucide-star" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
-
-        <form className="dictionary-add-form" onSubmit={(event) => void createItem(event)}>
-          <h3>添加字典项</h3>
-          <select
-            aria-label="字典类型"
-            className="native-select"
-            value={newKind}
-            onChange={(event) => setNewKind(event.target.value as DictionaryKind)}
-          >
-            {(Object.keys(dictionaryLabels) as DictionaryKind[]).map((kind) => (
-              <option key={kind} value={kind}>
-                {dictionaryLabels[kind]}
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="字典名称"
-            className="text-input"
-            placeholder="名称"
-            value={newLabel}
-            onChange={(event) => setNewLabel(event.target.value)}
-          />
-          <input
-            aria-label="显示顺序"
-            className="text-input order-input"
-            min={0}
-            type="number"
-            value={newSortOrder}
-            onChange={(event) => setNewSortOrder(Number(event.target.value))}
-          />
-          <Button className="secondary-button" disabled={saving} type="submit">
-            <span aria-hidden="true" className="i-lucide-plus" />
-            添加
-          </Button>
-        </form>
       </section>
 
       <section className="settings-card invite-card" aria-labelledby="invite-title">

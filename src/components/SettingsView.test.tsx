@@ -1,0 +1,351 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { HouseholdConfig, RecordTypeDefinition, Session } from "../types/app";
+import SettingsView from "./SettingsView";
+
+const session: Session = {
+  householdId: "household",
+  householdName: "团团家",
+  inviteCode: "ABC123",
+  caregiverId: "caregiver",
+  caregiverNickname: "妈妈",
+  sessionToken: "session-token",
+};
+
+const config: HouseholdConfig = {
+  householdId: "household",
+  mlStep: 5,
+  milkDefaultMl: 10,
+  waterDefaultMl: 10,
+  groupWindowMinutes: 5,
+  dictionaries: {
+    diaper_amount: [],
+    diaper_shape: [],
+    diaper_color: [],
+    special_event: [],
+  },
+};
+
+const recordTypes: RecordTypeDefinition[] = [
+  {
+    id: "medicine-id",
+    key: "medicine",
+    name: "用药",
+    icon: "notebook-pen",
+    sortOrder: 0,
+    enabled: true,
+    fields: [
+      {
+        id: "dose-id",
+        key: "dose",
+        name: "剂量",
+        kind: "number",
+        required: true,
+        unit: "ml",
+        step: 0.5,
+        sortOrder: 0,
+        enabled: true,
+        options: [],
+      },
+      {
+        id: "method-id",
+        key: "method",
+        name: "方式",
+        kind: "dictionary",
+        required: false,
+        sortOrder: 1,
+        enabled: true,
+        options: [
+          {
+            id: "oral-id",
+            key: "oral",
+            label: "口服",
+            sortOrder: 0,
+            enabled: true,
+            isDefault: false,
+          },
+        ],
+      },
+    ],
+  },
+];
+
+function deferredResponse(): {
+  promise: Promise<Response>;
+  resolve: (response: Response) => void;
+} {
+  let resolve!: (response: Response) => void;
+  return {
+    promise: new Promise<Response>((next) => {
+      resolve = next;
+    }),
+    resolve,
+  };
+}
+
+function SettingsHarness({ initialRecordTypes }: { initialRecordTypes: RecordTypeDefinition[] }) {
+  const [currentRecordTypes, setCurrentRecordTypes] = useState(initialRecordTypes);
+  return (
+    <SettingsView
+      config={config}
+      onAddRecordType={() => undefined}
+      onConfigChange={() => undefined}
+      onRecordTypesChange={setCurrentRecordTypes}
+      recordTypes={currentRecordTypes}
+      session={session}
+    />
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("动态记录设置", () => {
+  it("并发切换不同类型时按最新状态合并逆序响应", async () => {
+    const sleepType: RecordTypeDefinition = {
+      id: "sleep-id",
+      key: "sleep",
+      name: "睡眠",
+      icon: "moon",
+      sortOrder: 1,
+      enabled: true,
+      fields: [],
+    };
+    const medicineResponse = deferredResponse();
+    const sleepResponse = deferredResponse();
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const path =
+        typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
+      return path.endsWith("medicine-id") ? medicineResponse.promise : sleepResponse.promise;
+    });
+
+    render(<SettingsHarness initialRecordTypes={[recordTypes[0], sleepType]} />);
+    fireEvent.click(screen.getByRole("button", { name: "停用用药" }));
+    fireEvent.click(screen.getByRole("button", { name: "停用睡眠" }));
+
+    sleepResponse.resolve(
+      new Response(JSON.stringify({ recordType: { ...sleepType, enabled: false } })),
+    );
+    await screen.findByRole("button", { name: "启用睡眠" });
+    medicineResponse.resolve(
+      new Response(JSON.stringify({ recordType: { ...recordTypes[0], enabled: false } })),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "启用用药" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "启用睡眠" })).toBeTruthy();
+    });
+  });
+
+  it("从设置页新增类型，并可停用已有类型而不删除定义", async () => {
+    const onAddRecordType = vi.fn();
+    let currentRecordTypes = recordTypes;
+    const onRecordTypesChange = vi.fn(
+      (update: (current: RecordTypeDefinition[]) => RecordTypeDefinition[]) => {
+        currentRecordTypes = update(currentRecordTypes);
+      },
+    );
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          recordType: { ...recordTypes[0], enabled: false },
+        }),
+      ),
+    );
+
+    render(
+      <SettingsView
+        config={config}
+        onAddRecordType={onAddRecordType}
+        onConfigChange={() => undefined}
+        onRecordTypesChange={onRecordTypesChange}
+        recordTypes={recordTypes}
+        session={session}
+      />,
+    );
+
+    expect(screen.getByText("剂量 · 数值 · ml · 必填")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "新增记录类型" }));
+    expect(onAddRecordType).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: "停用用药" }));
+    await waitFor(() => expect(onRecordTypesChange).toHaveBeenCalledOnce());
+    expect(currentRecordTypes).toEqual([
+      expect.objectContaining({ id: "medicine-id", enabled: false }),
+    ]);
+    const request = vi.mocked(globalThis.fetch).mock.calls[0];
+    expect(request[0]).toBe("/api/record-types/medicine-id");
+    expect(JSON.parse(request[1]?.body as string)).toMatchObject({
+      householdId: "household",
+      enabled: false,
+    });
+  });
+
+  it("可以分别停用字段和字典选项并保留定义", async () => {
+    let currentRecordTypes = recordTypes;
+    const onRecordTypesChange = vi.fn(
+      (update: (current: RecordTypeDefinition[]) => RecordTypeDefinition[]) => {
+        currentRecordTypes = update(currentRecordTypes);
+      },
+    );
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path =
+        typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
+      if (path === "/api/record-fields/dose-id") {
+        return new Response(
+          JSON.stringify({
+            recordType: {
+              ...recordTypes[0],
+              fields: recordTypes[0].fields.map((field) =>
+                field.id === "dose-id" ? { ...field, enabled: false } : field,
+              ),
+            },
+          }),
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          recordType: {
+            ...recordTypes[0],
+            fields: recordTypes[0].fields.map((field) =>
+              field.id === "method-id"
+                ? {
+                    ...field,
+                    options: field.options.map((option) => ({ ...option, enabled: false })),
+                  }
+                : field,
+            ),
+          },
+        }),
+      );
+    });
+    render(
+      <SettingsView
+        config={config}
+        onAddRecordType={() => undefined}
+        onConfigChange={() => undefined}
+        onRecordTypesChange={onRecordTypesChange}
+        recordTypes={recordTypes}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "停用字段剂量" }));
+    await waitFor(() => expect(onRecordTypesChange).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "停用选项口服" }));
+    await waitFor(() => expect(onRecordTypesChange).toHaveBeenCalledTimes(2));
+
+    expect(fetchMock.mock.calls.map((request) => request[0])).toEqual([
+      "/api/record-fields/dose-id",
+      "/api/record-field-options/oral-id",
+    ]);
+    expect(currentRecordTypes).toEqual([
+      expect.objectContaining({
+        fields: expect.arrayContaining([
+          expect.objectContaining({
+            id: "method-id",
+            options: [expect.objectContaining({ id: "oral-id", enabled: false })],
+          }),
+        ]),
+      }),
+    ]);
+  });
+
+  it("并发切换同一类型的字段和选项时只合并各自目标", async () => {
+    const externalOption = {
+      id: "external-id",
+      key: "external",
+      label: "外用",
+      sortOrder: 1,
+      enabled: true,
+      isDefault: false,
+    };
+    const concurrentType: RecordTypeDefinition = {
+      ...recordTypes[0],
+      fields: recordTypes[0].fields.map((field) =>
+        field.id === "method-id"
+          ? { ...field, options: [...field.options, externalOption] }
+          : field,
+      ),
+    };
+    const fieldResponse = deferredResponse();
+    const optionResponse = deferredResponse();
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const path =
+        typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
+      return path.includes("record-fields") ? fieldResponse.promise : optionResponse.promise;
+    });
+
+    render(<SettingsHarness initialRecordTypes={[concurrentType]} />);
+    fireEvent.click(screen.getByRole("button", { name: "停用字段方式" }));
+    fireEvent.click(screen.getByRole("button", { name: "停用选项口服" }));
+
+    optionResponse.resolve(
+      new Response(
+        JSON.stringify({
+          recordType: {
+            ...concurrentType,
+            fields: concurrentType.fields.map((field) =>
+              field.id === "method-id"
+                ? {
+                    ...field,
+                    options: field.options.map((option) =>
+                      option.id === "oral-id" ? { ...option, enabled: false } : option,
+                    ),
+                  }
+                : field,
+            ),
+          },
+        }),
+      ),
+    );
+    await screen.findByRole("button", { name: "启用选项口服" });
+    fieldResponse.resolve(
+      new Response(
+        JSON.stringify({
+          recordType: {
+            ...concurrentType,
+            fields: concurrentType.fields.map((field) =>
+              field.id === "method-id" ? { ...field, enabled: false } : field,
+            ),
+          },
+        }),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "启用字段方式" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "启用选项口服" })).toBeTruthy();
+    });
+  });
+
+  it("旧版类型只显示历史只读状态", () => {
+    render(
+      <SettingsView
+        config={config}
+        onAddRecordType={() => undefined}
+        onConfigChange={() => undefined}
+        onRecordTypesChange={() => undefined}
+        recordTypes={[
+          {
+            id: "legacy-feed",
+            key: "feed",
+            name: "旧版喂养",
+            icon: "baby",
+            sortOrder: 10,
+            enabled: false,
+            fields: [],
+          },
+        ]}
+        session={session}
+      />,
+    );
+
+    expect(screen.getByText("历史只读")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "启用旧版喂养" })).toBeNull();
+  });
+});

@@ -1,11 +1,13 @@
 import type { RecordRow } from "./records";
 import { listRecords } from "./records";
 import { createError } from "h3";
+import { getRecordTypes, type RecordTypeDefinition } from "./record-types";
 
 export type StatsGranularity = "day" | "week";
 
 export interface StatsBucket {
   bucket: string;
+  types: StatsTypeTotal[];
   feedCount: number;
   breastMinutes: number;
   bottleBreastMilkMl: number;
@@ -18,6 +20,20 @@ export interface StatsBucket {
   avgIntervalMinutes: number | null;
 }
 
+export interface StatsNumericTotal {
+  fieldKey: string;
+  name: string;
+  unit?: string;
+  total: number;
+}
+
+export interface StatsTypeTotal {
+  typeKey: string;
+  name: string;
+  count: number;
+  numericTotals: StatsNumericTotal[];
+}
+
 export interface TemperatureSample {
   occurredAt: string;
   celsius: number;
@@ -25,7 +41,15 @@ export interface TemperatureSample {
 
 export interface StatsResult {
   stats: StatsBucket[];
+  totals: StatsTypeTotal[];
   recentTemperatures: TemperatureSample[];
+}
+
+interface MutableTypeTotal {
+  typeKey: string;
+  name: string;
+  count: number;
+  numericTotals: Map<string, StatsNumericTotal>;
 }
 
 function numeric(data: Record<string, string | number>, key: string): number {
@@ -96,6 +120,7 @@ function dateKey(date: Date, granularity: StatsGranularity, timeZone: string): s
 function emptyBucket(bucket: string): StatsBucket {
   return {
     bucket,
+    types: [],
     feedCount: 0,
     breastMinutes: 0,
     bottleBreastMilkMl: 0,
@@ -107,6 +132,59 @@ function emptyBucket(bucket: string): StatsBucket {
     temperatureCount: 0,
     avgIntervalMinutes: null,
   };
+}
+
+function addGenericRecord(
+  totals: Map<string, MutableTypeTotal>,
+  record: RecordRow,
+  definition: RecordTypeDefinition | undefined,
+): void {
+  const total = totals.get(record.type) ?? {
+    typeKey: record.type,
+    name: definition?.name ?? record.type,
+    count: 0,
+    numericTotals: new Map<string, StatsNumericTotal>(),
+  };
+  total.count += 1;
+  const numericFields = definition
+    ? definition.fields.filter((field) => field.kind === "number")
+    : Object.entries(record.data)
+        .filter(([key, value]) => key !== "note" && typeof value === "number")
+        .map(([key]) => ({ key, name: key, unit: undefined }));
+  for (const field of numericFields) {
+    const value = record.data[field.key];
+    if (typeof value !== "number") continue;
+    const current = total.numericTotals.get(field.key) ?? {
+      fieldKey: field.key,
+      name: field.name,
+      ...(field.unit ? { unit: field.unit } : {}),
+      total: 0,
+    };
+    current.total += value;
+    total.numericTotals.set(field.key, current);
+  }
+  totals.set(record.type, total);
+}
+
+function serializeTotals(
+  totals: Map<string, MutableTypeTotal>,
+  definitions: Map<string, RecordTypeDefinition>,
+): StatsTypeTotal[] {
+  return [...totals.values()]
+    .sort((left, right) => {
+      const leftOrder = definitions.get(left.typeKey)?.sortOrder ?? Number.MAX_SAFE_INTEGER;
+      const rightOrder = definitions.get(right.typeKey)?.sortOrder ?? Number.MAX_SAFE_INTEGER;
+      return leftOrder - rightOrder || left.name.localeCompare(right.name);
+    })
+    .map((total) => ({
+      typeKey: total.typeKey,
+      name: total.name,
+      count: total.count,
+      numericTotals: [...total.numericTotals.values()].map((numericTotal) => ({
+        ...numericTotal,
+        total: Math.round(numericTotal.total * 1_000_000_000) / 1_000_000_000,
+      })),
+    }));
 }
 
 function addRecord(bucket: StatsBucket, record: RecordRow): void {
@@ -174,16 +252,29 @@ export async function getStats(input: {
     to: input.to,
     includeVoided: false,
   });
+  const definitions = new Map(
+    (await getRecordTypes(input.householdId)).map((definition) => [definition.key, definition]),
+  );
   const buckets = new Map<string, StatsBucket>();
+  const totalsByBucket = new Map<string, Map<string, MutableTypeTotal>>();
+  const totals = new Map<string, MutableTypeTotal>();
   for (const record of records) {
     const key = dateKey(new Date(record.occurredAt), input.granularity, timeZone);
     const bucket = buckets.get(key) ?? emptyBucket(key);
     addRecord(bucket, record);
     buckets.set(key, bucket);
+    const bucketTotals = totalsByBucket.get(key) ?? new Map<string, MutableTypeTotal>();
+    addGenericRecord(bucketTotals, record, definitions.get(record.type));
+    totalsByBucket.set(key, bucketTotals);
+    addGenericRecord(totals, record, definitions.get(record.type));
   }
   addIntervals(buckets, records, input.granularity, timeZone);
+  for (const bucket of buckets.values()) {
+    bucket.types = serializeTotals(totalsByBucket.get(bucket.bucket) ?? new Map(), definitions);
+  }
   return {
     stats: [...buckets.values()].sort((left, right) => left.bucket.localeCompare(right.bucket)),
+    totals: serializeTotals(totals, definitions),
     recentTemperatures: records
       .filter((record) => record.type === "temperature")
       .slice(0, 20)

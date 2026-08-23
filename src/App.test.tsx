@@ -8,6 +8,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   document.documentElement.classList.remove("dark");
   window.localStorage.clear();
+  window.history.replaceState({}, "", "/");
 });
 
 describe("React 应用引导", () => {
@@ -36,6 +37,8 @@ describe("React 应用引导", () => {
     const config = {
       householdId: "household",
       mlStep: 5,
+      milkDefaultMl: 10,
+      waterDefaultMl: 10,
       groupWindowMinutes: 5,
       dictionaries: {
         diaper_amount: [
@@ -54,6 +57,26 @@ describe("React 应用引导", () => {
         special_event: [],
       },
     };
+    const recordTypes = [
+      {
+        id: "formula",
+        key: "formula",
+        name: "奶粉",
+        icon: "milk",
+        sortOrder: 0,
+        enabled: true,
+        fields: [],
+      },
+      {
+        id: "diaper",
+        key: "diaper",
+        name: "尿布",
+        icon: "package",
+        sortOrder: 1,
+        enabled: true,
+        fields: [],
+      },
+    ];
     let babyCount = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const path =
@@ -68,6 +91,9 @@ describe("React 应用引导", () => {
         );
       }
       if (path.startsWith("/api/config?")) return new Response(JSON.stringify({ config }));
+      if (path.startsWith("/api/record-types?")) {
+        return new Response(JSON.stringify({ recordTypes }));
+      }
       if (path.startsWith("/api/babies?")) return new Response(JSON.stringify({ babies: [] }));
       if (path === "/api/babies") {
         babyCount += 1;
@@ -78,6 +104,9 @@ describe("React 应用引导", () => {
         );
       }
       if (path.startsWith("/api/records?")) return new Response(JSON.stringify({ records: [] }));
+      if (path.startsWith("/api/stats?")) {
+        return new Response(JSON.stringify({ stats: [], totals: [], recentTemperatures: [] }));
+      }
       throw new Error(`unexpected request: ${path}`);
     });
 
@@ -90,19 +119,145 @@ describe("React 应用引导", () => {
     fireEvent.change(await screen.findByLabelText("宝宝名称"), { target: { value: "团团" } });
     fireEvent.click(await screen.findByRole("button", { name: "添加宝宝" }));
     await screen.findByRole("heading", { name: "记录时间线" });
+    expect(screen.getByRole("navigation", { name: "底部导航" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "记录" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "新增" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "统计" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "设置" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "统计" }));
+    expect(window.location.search).toContain("view=stats");
+    expect(await screen.findByRole("heading", { name: "团团的记录概览" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    expect(await screen.findByRole("heading", { name: "记录配置" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "新增记录类型" }));
+    expect(await screen.findByRole("main", { name: "新增记录类型" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    await screen.findByRole("heading", { name: "记录配置" });
+    fireEvent.click(screen.getByRole("button", { name: "记录" }));
+    expect(window.location.search).not.toContain("view=stats");
+    expect(screen.queryByRole("combobox", { name: "选择宝宝" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "添加宝宝" }));
     await screen.findByRole("heading", { name: "添加宝宝" });
     fireEvent.change(screen.getByLabelText("宝宝名称"), { target: { value: "圆圆" } });
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
-    await screen.findByRole("option", { name: "圆圆" });
+    expect((await screen.findByRole("combobox", { name: "选择宝宝" })).textContent).toContain(
+      "圆圆",
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: "新增记录" }));
-    const type = screen.getByLabelText("记录类型") as HTMLSelectElement;
-    fireEvent.change(type, { target: { value: "diaper" } });
-    fireEvent.click(screen.getByRole("button", { name: "取消" }));
-    fireEvent.click(screen.getByRole("button", { name: "新增记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "新增" }));
+    expect(screen.getByRole("heading", { name: "选择记录类型" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "尿布" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    expect(screen.getByRole("heading", { name: "填写尿布详情" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "上一步" }));
+    await screen.findByRole("heading", { name: "选择记录类型" });
+    fireEvent.click(screen.getByRole("button", { name: "记录" }));
+    await screen.findByRole("heading", { name: "记录时间线" });
+    fireEvent.click(screen.getByRole("button", { name: "新增" }));
 
-    expect((screen.getByLabelText("记录类型") as HTMLSelectElement).value).toBe("feed");
+    expect(screen.getByRole("button", { name: "奶粉" })).toBeTruthy();
+  });
+
+  it("从直接链接的编辑页返回时会把地址同步到详情", async () => {
+    const session = {
+      householdId: "household",
+      householdName: "团团家",
+      inviteCode: "ABC123",
+      caregiverId: "caregiver",
+      caregiverNickname: "妈妈",
+      sessionToken: "session-token",
+    };
+    const config = {
+      householdId: "household",
+      mlStep: 5,
+      milkDefaultMl: 10,
+      waterDefaultMl: 10,
+      groupWindowMinutes: 5,
+      dictionaries: {
+        diaper_amount: [],
+        diaper_shape: [],
+        diaper_color: [],
+        special_event: [],
+      },
+    };
+    const recordTypes = [
+      {
+        id: "formula",
+        key: "formula",
+        name: "奶粉",
+        icon: "milk",
+        sortOrder: 0,
+        enabled: true,
+        fields: [
+          {
+            id: "amount",
+            key: "amountMl",
+            name: "奶量",
+            kind: "number",
+            required: true,
+            unit: "ml",
+            step: 5,
+            sortOrder: 0,
+            enabled: true,
+            options: [],
+          },
+        ],
+      },
+    ];
+    const record = {
+      id: "record-1",
+      householdId: "household",
+      babyId: "baby-1",
+      caregiverId: "caregiver",
+      caregiverNickname: "妈妈",
+      type: "formula",
+      occurredAt: "2026-08-23T08:00:00.000Z",
+      data: { amountMl: 60, note: "晨间" },
+      status: "active",
+      version: 1,
+      updatedAt: "2026-08-23T08:00:00.000Z",
+    };
+    window.localStorage.setItem("feedtime.session", JSON.stringify(session));
+    window.localStorage.setItem("feedtime.baby", "baby-1");
+    window.history.replaceState({}, "", "/?view=edit-record&recordId=record-1");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (path.startsWith("/api/config?")) return new Response(JSON.stringify({ config }));
+      if (path.startsWith("/api/babies?")) {
+        return new Response(JSON.stringify({ babies: [{ id: "baby-1", name: "团团" }] }));
+      }
+      if (path.startsWith("/api/record-types?")) {
+        return new Response(JSON.stringify({ recordTypes }));
+      }
+      if (path.startsWith("/api/records?")) {
+        return new Response(JSON.stringify({ records: [record] }));
+      }
+      if (path.startsWith("/api/records/record-1/versions?")) {
+        return new Response(
+          JSON.stringify({
+            versions: [
+              {
+                snapshot: { ...record, recordId: record.id },
+                changedBy: "caregiver",
+                changedByNickname: "妈妈",
+                changedAt: record.updatedAt,
+              },
+            ],
+          }),
+        );
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+
+    render(<App />);
+    expect(await screen.findByRole("main", { name: "编辑记录" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "详情" }));
+
+    expect(await screen.findByRole("main", { name: "奶粉" })).toBeTruthy();
+    expect(window.location.search).toContain("view=record");
+    expect(window.location.search).not.toContain("view=edit-record");
   });
 });

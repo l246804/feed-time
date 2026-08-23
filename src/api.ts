@@ -5,6 +5,7 @@ import type {
   RecordItem,
   RecordStatus,
   RecordType,
+  RecordTypeDefinition,
   RecordVersion,
   Session,
   StatsResult,
@@ -116,9 +117,82 @@ export async function fetchConfig(householdId: string): Promise<HouseholdConfig>
   return data.config;
 }
 
+export async function fetchRecordTypes(householdId: string): Promise<RecordTypeDefinition[]> {
+  const data = await getJson<{ recordTypes: RecordTypeDefinition[] }>(
+    `/api/record-types${query({ householdId })}`,
+  );
+  return data.recordTypes;
+}
+
+export async function createRecordType(
+  householdId: string,
+  input: {
+    name: string;
+    icon?: string;
+    fields: Array<{
+      name: string;
+      kind: "number" | "text" | "dictionary";
+      required?: boolean;
+      unit?: string;
+      step?: number;
+      options?: string[];
+    }>;
+  },
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>("/api/record-types", {
+    householdId,
+    ...input,
+  });
+  return data.recordType;
+}
+
+export async function updateRecordType(
+  householdId: string,
+  id: string,
+  input: { name?: string; icon?: string; enabled?: boolean; sortOrder?: number },
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>(
+    `/api/record-types/${id}`,
+    { householdId, ...input },
+    "PATCH",
+  );
+  return data.recordType;
+}
+
+export async function updateRecordField(
+  householdId: string,
+  id: string,
+  input: { enabled: boolean },
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>(
+    `/api/record-fields/${id}`,
+    { householdId, ...input },
+    "PATCH",
+  );
+  return data.recordType;
+}
+
+export async function updateRecordFieldOption(
+  householdId: string,
+  id: string,
+  input: { enabled: boolean },
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>(
+    `/api/record-field-options/${id}`,
+    { householdId, ...input },
+    "PATCH",
+  );
+  return data.recordType;
+}
+
 export async function updateConfig(
   householdId: string,
-  input: { mlStep?: number; groupWindowMinutes?: number },
+  input: {
+    mlStep?: number;
+    milkDefaultMl?: number;
+    waterDefaultMl?: number;
+    groupWindowMinutes?: number;
+  },
 ): Promise<HouseholdConfig> {
   const data = await sendJson<{ config: HouseholdConfig }>(
     "/api/config",
