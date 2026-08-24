@@ -386,6 +386,7 @@ export async function createRecordType(
   const name = validateRecordTypeName(input.name);
   const icon = optionalText(input.icon, "记录类型图标") ?? DEFAULT_RECORD_TYPE_ICON;
   const fields = normalizeFields(input.fields);
+  fields.forEach((field) => requireEnabledDictionaryOption(field, true));
   const typeKey = generatedKey("type");
   const now = new Date().toISOString();
   await withTransaction(async (db) => {
@@ -591,6 +592,46 @@ function normalizedOptionsFromRows(rows: OwnedOptionRow[]): NormalizedOptionInpu
   }));
 }
 
+function requireEnabledDictionaryOption(field: NormalizedFieldInput, enabled: boolean): void {
+  if (enabled && field.kind === "dictionary" && !field.options.some((option) => option.enabled)) {
+    throw createError({ statusCode: 400, statusMessage: "字典字段至少需要一个启用选项" });
+  }
+}
+
+async function ensureEnabledDictionaryFieldHasOption(
+  db: AppDatabase,
+  recordFieldId: string,
+  excludedOptionId?: string,
+): Promise<void> {
+  const field = rowsOf<{ enabled: number }>(
+    await db.sql`
+      SELECT enabled FROM record_field_definition WHERE id = ${recordFieldId} LIMIT 1
+    `,
+  )[0];
+  if (field?.enabled !== 1) return;
+  const enabledOptions =
+    excludedOptionId === undefined
+      ? (rowsOf<{ count: number }>(
+          await db.sql`
+            SELECT COUNT(*) AS count FROM record_field_option
+            WHERE record_field_id = ${recordFieldId} AND enabled = 1
+          `,
+        )[0]?.count ?? 0)
+      : (rowsOf<{ count: number }>(
+          await db.sql`
+            SELECT COUNT(*) AS count FROM record_field_option
+            WHERE record_field_id = ${recordFieldId}
+              AND id <> ${excludedOptionId} AND enabled = 1
+          `,
+        )[0]?.count ?? 0);
+  if (enabledOptions === 0) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: "启用中的字典字段至少保留一个选项，请先停用字段",
+    });
+  }
+}
+
 async function insertNormalizedField(
   db: AppDatabase,
   recordTypeId: string,
@@ -733,6 +774,7 @@ export async function createRecordField(
   )[0];
   if (!type) throwNotFound("记录类型不存在");
   const field = normalizeFieldInput(input);
+  requireEnabledDictionaryOption(field, true);
   const now = new Date().toISOString();
   await withTransaction(async (db) => {
     await ensureFieldNameAvailable(db, recordTypeId, field.name);
@@ -774,16 +816,7 @@ export async function updateRecordField(
   );
   if (!hasDefinitionPatch) {
     if (enabled && existing.enabled === 0 && existing.kind === "dictionary") {
-      const enabledOptions =
-        rowsOf<{ count: number }>(
-          await getDb().sql`
-            SELECT COUNT(*) AS count FROM record_field_option
-            WHERE record_field_id = ${id} AND enabled = 1
-          `,
-        )[0]?.count ?? 0;
-      if (enabledOptions === 0) {
-        throw createError({ statusCode: 400, statusMessage: "字典字段至少需要一个启用选项" });
-      }
+      await ensureEnabledDictionaryFieldHasOption(getDb(), id);
     }
     await getDb().sql`
       UPDATE record_field_definition
@@ -823,6 +856,7 @@ export async function updateRecordField(
       : normalizedOptionsFromRows(currentOptions),
   };
   const field = normalizeFieldInput(rawField);
+  requireEnabledDictionaryOption(field, enabled);
   const kindChanged = field.kind !== existing.kind;
   const now = new Date().toISOString();
   await withTransaction(async (db) => {
@@ -836,7 +870,7 @@ export async function updateRecordField(
         existing.sort_order,
         now,
         generatedKey("field"),
-        existing.enabled === 1,
+        enabled,
       );
       return;
     }
@@ -1030,20 +1064,7 @@ export async function updateRecordFieldOption(
   )[0];
   if (duplicate) throw createError({ statusCode: 400, statusMessage: "字典选项标识或名称已存在" });
   if (!enabled && existing.enabled === 1 && existing.field_enabled === 1) {
-    const enabledSiblings =
-      rowsOf<{ count: number }>(
-        await getDb().sql`
-          SELECT COUNT(*) AS count FROM record_field_option
-          WHERE record_field_id = ${existing.record_field_id}
-            AND id <> ${id} AND enabled = 1
-        `,
-      )[0]?.count ?? 0;
-    if (enabledSiblings === 0) {
-      throw createError({
-        statusCode: 400,
-        statusMessage: "启用中的字典字段至少保留一个选项，请先停用字段",
-      });
-    }
+    await ensureEnabledDictionaryFieldHasOption(getDb(), existing.record_field_id, id);
   }
   const now = new Date().toISOString();
   await withTransaction(async (db) => {
@@ -1117,6 +1138,7 @@ export async function deleteRecordFieldOption(
   await ensureHouseholdRecordTypes(householdId);
   const existing = await getOwnedOption(householdId, id);
   await withTransaction(async (db) => {
+    await ensureEnabledDictionaryFieldHasOption(db, existing.record_field_id, id);
     await db.sql`DELETE FROM record_field_option WHERE id = ${id}`;
     await db.sql`
       UPDATE record_field_definition

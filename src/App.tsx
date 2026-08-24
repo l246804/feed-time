@@ -163,13 +163,8 @@ function recordFlowUrl(open: boolean): string {
 const THEME_MODE_LABELS = { system: "跟随系统", light: "浅色", dark: "深色" } as const;
 
 function ThemeModeSelector() {
-  const { mode = "system", setMode, systemMode } = useColorScheme();
+  const { mode = "system", setMode } = useColorScheme();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const effectiveMode = mode === "system" ? systemMode : mode;
-  useEffect(() => {
-    document.documentElement.dataset.themeMode = mode;
-    document.documentElement.classList.toggle("dark", effectiveMode === "dark");
-  }, [effectiveMode, mode]);
   const Icon =
     mode === "system" ? BrightnessAutoIcon : mode === "dark" ? DarkModeIcon : LightModeIcon;
   return (

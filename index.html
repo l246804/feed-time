@@ -9,20 +9,6 @@
     <meta name="theme-color" content="#4f7cff" />
     <meta name="description" content="喂养时光 — 家庭照护者共同记录宝宝的日常" />
     <title>喂养时光</title>
-    <script>
-      // 首帧前应用深色模式，避免页面闪白（无 Service Worker，纯本地偏好）
-      (function () {
-        try {
-          var mode = localStorage.getItem("feedtime.theme") || "system";
-          var dark =
-            mode === "dark" ||
-            (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-          document.documentElement.classList.toggle("dark", dark);
-        } catch (e) {
-          /* localStorage 不可用时保持默认浅色 */
-        }
-      })();
-    </script>
   </head>
   <body>
     <div id="app"></div>

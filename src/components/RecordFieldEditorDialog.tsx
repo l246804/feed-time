@@ -153,7 +153,11 @@ export default function RecordFieldEditorDialog({
       setError("字典字段至少需要一个选项");
       return;
     }
-    if (draft.kind === "dictionary" && !field && draft.defaultValue.trim() !== "") {
+    if (
+      draft.kind === "dictionary" &&
+      field?.kind !== "dictionary" &&
+      draft.defaultValue.trim() !== ""
+    ) {
       if (!options.includes(draft.defaultValue.trim())) {
         setError("默认选项必须填写已有的字典选项名称");
         return;
@@ -226,9 +230,11 @@ export default function RecordFieldEditorDialog({
           )}
           {draft.kind === "dictionary" && (
             <TextField
-              disabled={Boolean(field)}
+              disabled={field?.kind === "dictionary"}
               fullWidth
-              helperText={field ? "已有字典选项请在记录配置中单独维护" : "每行一个选项"}
+              helperText={
+                field?.kind === "dictionary" ? "已有字典选项请在记录配置中单独维护" : "每行一个选项"
+              }
               label="字典选项"
               minRows={3}
               multiline
@@ -237,7 +243,7 @@ export default function RecordFieldEditorDialog({
               value={draft.optionsText}
             />
           )}
-          {draft.kind === "dictionary" && !field && options.length > 0 ? (
+          {draft.kind === "dictionary" && field?.kind !== "dictionary" && options.length > 0 ? (
             <TextField
               fullWidth
               label="默认选项（可选）"

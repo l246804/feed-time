@@ -220,6 +220,20 @@ describe("记录字段和字典选项生命周期 API", () => {
     expect(deletedField.data.recordType.fields).not.toContainEqual(
       expect.objectContaining({ id: changedField.id }),
     );
+
+    const singleOptionType = await postJson(testServer.base, "/api/record-types", {
+      householdId,
+      name: "单选项",
+      fields: [{ name: "方式", kind: "dictionary", options: [{ label: "唯一" }] }],
+    });
+    const singleOption = singleOptionType.data.recordType.fields[0].options[0];
+    const blockedDelete = await sendJson(
+      testServer.base,
+      `/api/record-field-options/${singleOption.id}`,
+      { householdId },
+      "DELETE",
+    );
+    expect(blockedDelete.status).toBe(400);
   });
 
   it("拒绝无效步进、默认值、空字典和重复选项", async () => {
