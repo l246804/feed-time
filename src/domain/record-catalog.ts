@@ -24,19 +24,19 @@ export function recordTypeIconClass(icon: string | undefined): string {
 
 export function findRecordType(
   recordTypes: RecordTypeDefinition[],
-  key: string,
+  typeKey: string,
 ): RecordTypeDefinition | undefined {
-  return recordTypes.find((definition) => definition.key === key);
+  return recordTypes.find((definition) => definition.typeKey === typeKey);
 }
 
-export function recordTypeName(recordTypes: RecordTypeDefinition[], key: string): string {
-  return findRecordType(recordTypes, key)?.name ?? "历史记录";
+export function recordTypeName(recordTypes: RecordTypeDefinition[], typeKey: string): string {
+  return findRecordType(recordTypes, typeKey)?.name ?? "历史记录";
 }
 
 function formatFieldValue(field: RecordFieldDefinition, value: string | number): string {
   if (field.kind === "dictionary") {
     return (
-      field.options.find((option) => option.key === value || option.label === value)?.label ??
+      field.options.find((option) => option.optionKey === value || option.label === value)?.label ??
       String(value)
     );
   }
@@ -57,9 +57,9 @@ export function recordFieldEntries(
     (left, right) => left.sortOrder - right.sortOrder || left.name.localeCompare(right.name),
   );
   return fields.flatMap((field) => {
-    const value = record.data[field.key];
+    const value = record.data[field.fieldKey];
     if (value === undefined || value === "") return [];
-    return [{ key: field.key, label: field.name, value: formatFieldValue(field, value) }];
+    return [{ key: field.fieldKey, label: field.name, value: formatFieldValue(field, value) }];
   });
 }
 

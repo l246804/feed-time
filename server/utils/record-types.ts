@@ -22,7 +22,7 @@ export function isReadOnlyLegacyRecordType(typeKey: string): boolean {
 
 export interface RecordFieldOption {
   id: string;
-  key: string;
+  optionKey: string;
   label: string;
   sortOrder: number;
   enabled: boolean;
@@ -31,7 +31,7 @@ export interface RecordFieldOption {
 
 export interface RecordFieldDefinition {
   id: string;
-  key: string;
+  fieldKey: string;
   name: string;
   kind: RecordFieldKind;
   required: boolean;
@@ -45,7 +45,7 @@ export interface RecordFieldDefinition {
 
 export interface RecordTypeDefinition {
   id: string;
-  key: string;
+  typeKey: string;
   name: string;
   icon: string;
   sortOrder: number;
@@ -54,30 +54,30 @@ export interface RecordTypeDefinition {
 }
 
 interface TypeSeed {
-  key: string;
+  typeKey: string;
   name: string;
   icon: string;
   enabled?: boolean;
   fields: Array<{
-    key: string;
+    fieldKey: string;
     name: string;
     kind: RecordFieldKind;
     required?: boolean;
     unit?: string;
     step?: number;
     defaultValue?: string | number;
-    options?: Array<string | { key: string; label: string }>;
+    options?: Array<string | { optionKey: string; label: string }>;
   }>;
 }
 
 export const DEFAULT_RECORD_TYPES: TypeSeed[] = [
   {
-    key: "breast",
+    typeKey: "breast",
     name: "母乳",
     icon: "heart",
     fields: [
       {
-        key: "durationMinutes",
+        fieldKey: "durationMinutes",
         name: "亲喂时长",
         kind: "number",
         required: true,
@@ -87,12 +87,12 @@ export const DEFAULT_RECORD_TYPES: TypeSeed[] = [
     ],
   },
   {
-    key: "formula",
+    typeKey: "formula",
     name: "奶粉",
     icon: "milk",
     fields: [
       {
-        key: "amountMl",
+        fieldKey: "amountMl",
         name: "奶量",
         kind: "number",
         required: true,
@@ -103,12 +103,12 @@ export const DEFAULT_RECORD_TYPES: TypeSeed[] = [
     ],
   },
   {
-    key: "water",
+    typeKey: "water",
     name: "喝水",
     icon: "glass-water",
     fields: [
       {
-        key: "amountMl",
+        fieldKey: "amountMl",
         name: "水量",
         kind: "number",
         required: true,
@@ -119,67 +119,67 @@ export const DEFAULT_RECORD_TYPES: TypeSeed[] = [
     ],
   },
   {
-    key: "diaper",
+    typeKey: "diaper",
     name: "尿布",
     icon: "package",
     fields: [
       {
-        key: "urineAmount",
+        fieldKey: "urineAmount",
         name: "小便量",
         kind: "dictionary",
         options: [
-          { key: "small", label: "少" },
-          { key: "medium", label: "中" },
-          { key: "large", label: "多" },
-          { key: "very_large", label: "超多" },
+          { optionKey: "small", label: "少" },
+          { optionKey: "medium", label: "中" },
+          { optionKey: "large", label: "多" },
+          { optionKey: "very_large", label: "超多" },
         ],
         defaultValue: "medium",
       },
       {
-        key: "stoolAmount",
+        fieldKey: "stoolAmount",
         name: "大便量",
         kind: "dictionary",
         options: [
-          { key: "small", label: "少" },
-          { key: "medium", label: "中" },
-          { key: "large", label: "多" },
-          { key: "very_large", label: "超多" },
+          { optionKey: "small", label: "少" },
+          { optionKey: "medium", label: "中" },
+          { optionKey: "large", label: "多" },
+          { optionKey: "very_large", label: "超多" },
         ],
       },
       {
-        key: "stoolShape",
+        fieldKey: "stoolShape",
         name: "大便形状",
         kind: "dictionary",
         options: [
-          { key: "loose", label: "稀" },
-          { key: "pasty", label: "糊" },
-          { key: "formed", label: "干" },
-          { key: "other", label: "其他" },
+          { optionKey: "loose", label: "稀" },
+          { optionKey: "pasty", label: "糊" },
+          { optionKey: "formed", label: "干" },
+          { optionKey: "other", label: "其他" },
         ],
         defaultValue: "pasty",
       },
       {
-        key: "stoolColor",
+        fieldKey: "stoolColor",
         name: "大便颜色",
         kind: "dictionary",
         options: [
-          { key: "yellow", label: "黄" },
-          { key: "green", label: "绿" },
-          { key: "brown", label: "棕" },
-          { key: "dark", label: "深色" },
-          { key: "other", label: "其他" },
+          { optionKey: "yellow", label: "黄" },
+          { optionKey: "green", label: "绿" },
+          { optionKey: "brown", label: "棕" },
+          { optionKey: "dark", label: "深色" },
+          { optionKey: "other", label: "其他" },
         ],
         defaultValue: "yellow",
       },
     ],
   },
   {
-    key: "temperature",
+    typeKey: "temperature",
     name: "体温",
     icon: "thermometer",
     fields: [
       {
-        key: "celsius",
+        fieldKey: "celsius",
         name: "体温",
         kind: "number",
         required: true,
@@ -192,36 +192,36 @@ export const DEFAULT_RECORD_TYPES: TypeSeed[] = [
 
 const LEGACY_RECORD_TYPES: Record<string, TypeSeed> = {
   feed: {
-    key: "feed",
+    typeKey: "feed",
     name: "旧版喂养",
     icon: "baby",
     enabled: false,
     fields: [
-      { key: "breastMinutes", name: "亲喂时长", kind: "number", unit: "分钟", step: 1 },
+      { fieldKey: "breastMinutes", name: "亲喂时长", kind: "number", unit: "分钟", step: 1 },
       {
-        key: "bottleBreastMilkMl",
+        fieldKey: "bottleBreastMilkMl",
         name: "瓶喂母乳",
         kind: "number",
         unit: "ml",
         step: 1,
       },
-      { key: "formulaMl", name: "奶粉", kind: "number", unit: "ml", step: 1 },
-      { key: "waterMl", name: "喝水", kind: "number", unit: "ml", step: 1 },
-      { key: "solidCount", name: "辅食", kind: "number", unit: "次", step: 1 },
+      { fieldKey: "formulaMl", name: "奶粉", kind: "number", unit: "ml", step: 1 },
+      { fieldKey: "waterMl", name: "喝水", kind: "number", unit: "ml", step: 1 },
+      { fieldKey: "solidCount", name: "辅食", kind: "number", unit: "次", step: 1 },
     ],
   },
   special_event: {
-    key: "special_event",
+    typeKey: "special_event",
     name: "旧版特殊事件",
     icon: "sparkles",
     enabled: false,
     fields: [
       {
-        key: "eventType",
+        fieldKey: "eventType",
         name: "事件类型",
         kind: "dictionary",
         required: true,
-        options: [{ key: "other", label: "其他" }],
+        options: [{ optionKey: "other", label: "其他" }],
       },
     ],
   },
@@ -413,7 +413,7 @@ async function readRecordTypes(
     const options = optionsByField.get(row.record_field_id) ?? [];
     options.push({
       id: row.id,
-      key: row.option_key,
+      optionKey: row.option_key,
       label: row.label,
       sortOrder: row.sort_order,
       enabled: row.enabled === 1,
@@ -426,7 +426,7 @@ async function readRecordTypes(
     const fields = fieldsByType.get(row.record_type_id) ?? [];
     fields.push({
       id: row.id,
-      key: row.field_key,
+      fieldKey: row.field_key,
       name: row.name,
       kind: row.kind as RecordFieldKind,
       required: row.required === 1,
@@ -441,7 +441,7 @@ async function readRecordTypes(
   }
   return typeRows.map((row) => ({
     id: row.id,
-    key: row.type_key,
+    typeKey: row.type_key,
     name: row.name,
     icon: row.icon,
     sortOrder: row.sort_order,
@@ -461,14 +461,14 @@ async function insertTypeSeed(
     INSERT OR IGNORE INTO record_type_definition
       (id, household_id, type_key, name, icon, sort_order, enabled, created_at, updated_at)
     VALUES (
-      ${randomUUID()}, ${householdId}, ${seed.key}, ${seed.name}, ${seed.icon},
+      ${randomUUID()}, ${householdId}, ${seed.typeKey}, ${seed.name}, ${seed.icon},
       ${sortOrder}, ${seed.enabled === false ? 0 : 1}, ${now}, ${now}
     )
   `;
   const type = rowsOf<{ id: string }>(
     await db.sql`
       SELECT id FROM record_type_definition
-      WHERE household_id = ${householdId} AND type_key = ${seed.key} LIMIT 1
+      WHERE household_id = ${householdId} AND type_key = ${seed.typeKey} LIMIT 1
     `,
   )[0];
   if (!type) throw new Error("记录类型初始化后无法读取");
@@ -479,7 +479,7 @@ async function insertTypeSeed(
         (id, record_type_id, field_key, name, kind, required, unit, step, default_value,
          sort_order, enabled, created_at, updated_at)
       VALUES (
-        ${randomUUID()}, ${type.id}, ${field.key}, ${field.name}, ${field.kind},
+        ${randomUUID()}, ${type.id}, ${field.fieldKey}, ${field.name}, ${field.kind},
         ${field.required === true ? 1 : 0}, ${field.unit ?? null}, ${field.step ?? null},
         ${field.defaultValue === undefined ? null : String(field.defaultValue)},
         ${fieldOrder}, 1, ${now}, ${now}
@@ -488,14 +488,14 @@ async function insertTypeSeed(
     const insertedField = rowsOf<{ id: string }>(
       await db.sql`
         SELECT id FROM record_field_definition
-        WHERE record_type_id = ${type.id} AND field_key = ${field.key} LIMIT 1
+        WHERE record_type_id = ${type.id} AND field_key = ${field.fieldKey} LIMIT 1
       `,
     )[0];
     if (!insertedField) throw new Error("记录字段初始化后无法读取");
     for (const [optionOrder, option] of (field.options ?? []).entries()) {
       const label = typeof option === "string" ? option : option.label;
       const optionKey =
-        typeof option === "string" ? `option_${field.key}_${optionOrder}` : option.key;
+        typeof option === "string" ? `option_${field.fieldKey}_${optionOrder}` : option.optionKey;
       const existingOption = rowsOf<{ id: string }>(
         await db.sql`
           SELECT id FROM record_field_option
@@ -516,7 +516,7 @@ async function insertTypeSeed(
       `;
     }
   }
-  await syncLegacyDictionaryOptions(db, householdId, type.id, seed.key, now);
+  await syncLegacyDictionaryOptions(db, householdId, type.id, seed.typeKey, now);
 }
 
 export async function seedHouseholdRecordTypes(
@@ -529,6 +529,13 @@ export async function seedHouseholdRecordTypes(
   }
 }
 
+// These seeds only reconstruct the catalog needed to explain an existing fixed-type record.
+// A household with no such record remains an empty catalog, including after a custom type is added.
+const SEEDED_RECORD_TYPE_KEYS = new Set([
+  ...DEFAULT_RECORD_TYPES.map((seed) => seed.typeKey),
+  ...Object.keys(LEGACY_RECORD_TYPES),
+]);
+
 async function ensureHouseholdRecordTypes(householdId: string): Promise<void> {
   await ensureSchema();
   const db = getDb();
@@ -538,22 +545,25 @@ async function ensureHouseholdRecordTypes(householdId: string): Promise<void> {
   if (!household) throwNotFound("家庭不存在");
   await withTransaction(async (transactionDb) => {
     const now = new Date().toISOString();
-    await seedHouseholdRecordTypes(transactionDb, householdId, now);
     const recordedTypes = rowsOf<{ type: string }>(
       await transactionDb.sql`
         SELECT DISTINCT type FROM record WHERE household_id = ${householdId}
       `,
     );
+    if (recordedTypes.some((row) => SEEDED_RECORD_TYPE_KEYS.has(row.type))) {
+      await seedHouseholdRecordTypes(transactionDb, householdId, now);
+    }
+    const nextLegacyOrder =
+      rowsOf<{ next_order: number }>(
+        await transactionDb.sql`
+          SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+          FROM record_type_definition WHERE household_id = ${householdId}
+        `,
+      )[0]?.next_order ?? 0;
     for (const [offset, row] of recordedTypes.entries()) {
       const legacy = LEGACY_RECORD_TYPES[row.type];
       if (legacy) {
-        await insertTypeSeed(
-          transactionDb,
-          householdId,
-          legacy,
-          DEFAULT_RECORD_TYPES.length + offset,
-          now,
-        );
+        await insertTypeSeed(transactionDb, householdId, legacy, nextLegacyOrder + offset, now);
       }
     }
     await transactionDb.sql`
@@ -576,7 +586,7 @@ export async function getRecordType(
   typeKey: string,
 ): Promise<RecordTypeDefinition | null> {
   const types = await getRecordTypes(householdId);
-  return types.find((type) => type.key === typeKey) ?? null;
+  return types.find((type) => type.typeKey === typeKey) ?? null;
 }
 
 function validateFieldKind(value: unknown): RecordFieldKind {
@@ -880,14 +890,14 @@ export async function validateConfiguredRecordData(input: {
 }): Promise<Record<string, string | number> | null> {
   const definition = await getRecordType(input.householdId, input.typeKey);
   if (!definition) return null;
-  if (input.mode === "create" && isReadOnlyLegacyRecordType(definition.key)) {
+  if (input.mode === "create" && isReadOnlyLegacyRecordType(definition.typeKey)) {
     throw createError({ statusCode: 400, statusMessage: "旧版记录类型只用于查看历史" });
   }
   if (input.mode === "create" && !definition.enabled) {
     throw createError({ statusCode: 400, statusMessage: "记录类型已停用" });
   }
   const raw = asBody(input.value);
-  const knownFields = new Map(definition.fields.map((field) => [field.key, field]));
+  const knownFields = new Map(definition.fields.map((field) => [field.fieldKey, field]));
   for (const key of Object.keys(raw)) {
     if (key !== "note" && !knownFields.has(key)) {
       throw createError({ statusCode: 400, statusMessage: `未知字段：${key}` });
@@ -899,7 +909,7 @@ export async function validateConfiguredRecordData(input: {
   };
   let populatedFields = 0;
   for (const field of definition.fields) {
-    const value = raw[field.key];
+    const value = raw[field.fieldKey];
     if (isEmpty(value)) {
       if (field.required && field.enabled) {
         throw createError({ statusCode: 400, statusMessage: `${field.name}不能为空` });
@@ -908,8 +918,8 @@ export async function validateConfiguredRecordData(input: {
     }
     if (
       !field.enabled &&
-      input.currentData?.[field.key] !== value &&
-      !includesHistoricalValue(input.historicalValues, field.key, value)
+      input.currentData?.[field.fieldKey] !== value &&
+      !includesHistoricalValue(input.historicalValues, field.fieldKey, value)
     ) {
       throw createError({ statusCode: 400, statusMessage: `${field.name}已停用` });
     }
@@ -926,9 +936,9 @@ export async function validateConfiguredRecordData(input: {
           statusMessage: `${field.name}必须按 ${field.step}${field.unit ? ` ${field.unit}` : ""} 步进填写`,
         });
       }
-      result[field.key] = value;
+      result[field.fieldKey] = value;
     } else if (field.kind === "text") {
-      result[field.key] = requireText(value, field.name);
+      result[field.fieldKey] = requireText(value, field.name);
     } else {
       if (typeof value !== "string") {
         throw createError({ statusCode: 400, statusMessage: `${field.name}必须选择字典项` });
@@ -936,25 +946,25 @@ export async function validateConfiguredRecordData(input: {
       const option = field.options.find(
         (candidate) =>
           (candidate.enabled ||
-            input.currentData?.[field.key] === candidate.key ||
-            input.currentData?.[field.key] === candidate.label ||
-            includesHistoricalValue(input.historicalValues, field.key, candidate.key) ||
-            includesHistoricalValue(input.historicalValues, field.key, candidate.label)) &&
-          (candidate.key === value || candidate.label === value),
+            input.currentData?.[field.fieldKey] === candidate.optionKey ||
+            input.currentData?.[field.fieldKey] === candidate.label ||
+            includesHistoricalValue(input.historicalValues, field.fieldKey, candidate.optionKey) ||
+            includesHistoricalValue(input.historicalValues, field.fieldKey, candidate.label)) &&
+          (candidate.optionKey === value || candidate.label === value),
       );
       if (!option) {
         if (
           input.mode === "edit" &&
-          (input.currentData?.[field.key] === value ||
-            includesHistoricalValue(input.historicalValues, field.key, value))
+          (input.currentData?.[field.fieldKey] === value ||
+            includesHistoricalValue(input.historicalValues, field.fieldKey, value))
         ) {
-          result[field.key] = value;
+          result[field.fieldKey] = value;
           populatedFields += 1;
           continue;
         }
         throw createError({ statusCode: 400, statusMessage: `${field.name}不是有效的字典项` });
       }
-      result[field.key] = option.key;
+      result[field.fieldKey] = option.optionKey;
     }
     populatedFields += 1;
   }

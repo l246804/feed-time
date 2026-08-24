@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createError } from "h3";
 import { ensureSchema, getDb, withTransaction, type AppDatabase } from "./db";
-import { seedHouseholdRecordTypes } from "./record-types";
 import {
   optionalBoolean,
   requireNonNegativeInteger,
@@ -10,9 +9,6 @@ import {
   throwNotFound,
 } from "./validation";
 
-export const DEFAULT_ML_STEP = 5;
-export const DEFAULT_MILK_ML = 10;
-export const DEFAULT_WATER_ML = 10;
 export const DEFAULT_GROUP_WINDOW_MINUTES = 5;
 
 function validateMlDefault(value: number, step: number, label: string): number {
@@ -43,47 +39,18 @@ export interface DictionaryItem {
 
 export interface HouseholdConfig {
   householdId: string;
-  mlStep: number;
-  milkDefaultMl: number;
-  waterDefaultMl: number;
+  mlStep: number | null;
+  milkDefaultMl: number | null;
+  waterDefaultMl: number | null;
   groupWindowMinutes: number;
   dictionaries: Record<DictionaryKind, DictionaryItem[]>;
 }
 
-interface DefaultItem {
-  itemKey: string;
-  label: string;
-  isDefault?: boolean;
-}
-
-export const DEFAULT_DICTIONARIES: Record<DictionaryKind, DefaultItem[]> = {
-  diaper_amount: [
-    { itemKey: "small", label: "少" },
-    { itemKey: "medium", label: "中", isDefault: true },
-    { itemKey: "large", label: "多" },
-    { itemKey: "very_large", label: "超多" },
-  ],
-  diaper_shape: [
-    { itemKey: "loose", label: "稀" },
-    { itemKey: "pasty", label: "糊", isDefault: true },
-    { itemKey: "formed", label: "干" },
-    { itemKey: "other", label: "其他" },
-  ],
-  diaper_color: [
-    { itemKey: "yellow", label: "黄", isDefault: true },
-    { itemKey: "green", label: "绿" },
-    { itemKey: "brown", label: "棕" },
-    { itemKey: "dark", label: "深色" },
-    { itemKey: "other", label: "其他" },
-  ],
-  special_event: [{ itemKey: "other", label: "其他", isDefault: true }],
-};
-
 interface ConfigRow {
   household_id: string;
-  ml_step: number;
-  milk_default_ml: number;
-  water_default_ml: number;
+  ml_step: number | null;
+  milk_default_ml: number | null;
+  water_default_ml: number | null;
   group_window_minutes: number;
 }
 
@@ -137,26 +104,10 @@ export async function seedHouseholdConfig(
     INSERT OR IGNORE INTO household_config
       (household_id, ml_step, milk_default_ml, water_default_ml, group_window_minutes, created_at, updated_at)
     VALUES (
-      ${householdId}, ${DEFAULT_ML_STEP}, ${DEFAULT_MILK_ML}, ${DEFAULT_WATER_ML},
+      ${householdId}, NULL, NULL, NULL,
       ${DEFAULT_GROUP_WINDOW_MINUTES}, ${now}, ${now}
     )
   `;
-
-  for (const kind of DICTIONARY_KINDS) {
-    const defaults = DEFAULT_DICTIONARIES[kind];
-    for (const [sortOrder, item] of defaults.entries()) {
-      await db.sql`
-        INSERT OR IGNORE INTO dictionary_item
-          (id, household_id, kind, item_key, label, sort_order, enabled, is_default, created_at, updated_at)
-        VALUES (
-          ${randomUUID()}, ${householdId}, ${kind}, ${item.itemKey}, ${item.label},
-          ${sortOrder}, 1, ${item.isDefault === true ? 1 : 0}, ${now}, ${now}
-        )
-      `;
-    }
-  }
-
-  await seedHouseholdRecordTypes(db, householdId, now);
 }
 
 async function ensureHouseholdConfig(householdId: string): Promise<void> {
@@ -264,8 +215,20 @@ export async function updateHouseholdConfig(
     const effectiveMlStep = mlStep ?? current.ml_step;
     const effectiveMilkDefaultMl = milkDefaultMl ?? current.milk_default_ml;
     const effectiveWaterDefaultMl = waterDefaultMl ?? current.water_default_ml;
-    validateMlDefault(effectiveMilkDefaultMl, effectiveMlStep, "奶粉默认量");
-    validateMlDefault(effectiveWaterDefaultMl, effectiveMlStep, "喝水默认量");
+    if (
+      (effectiveMilkDefaultMl !== null || effectiveWaterDefaultMl !== null) &&
+      effectiveMlStep === null
+    ) {
+      throw createError({ statusCode: 400, statusMessage: "设置奶量默认值时必须同时设置 ml 步进" });
+    }
+    if (effectiveMlStep !== null) {
+      if (effectiveMilkDefaultMl !== null) {
+        validateMlDefault(effectiveMilkDefaultMl, effectiveMlStep, "奶粉默认量");
+      }
+      if (effectiveWaterDefaultMl !== null) {
+        validateMlDefault(effectiveWaterDefaultMl, effectiveMlStep, "喝水默认量");
+      }
+    }
     await db.sql`
       UPDATE household_config
       SET ml_step = ${effectiveMlStep},

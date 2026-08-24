@@ -56,20 +56,20 @@ function sortedTypes(recordTypes: RecordTypeDefinition[]): RecordTypeDefinition[
 
 function typeFor(
   recordTypes: RecordTypeDefinition[],
-  key: string | undefined,
+  typeKey: string | undefined,
 ): RecordTypeDefinition | undefined {
-  return recordTypes.find((definition) => definition.key === key);
+  return recordTypes.find((definition) => definition.typeKey === typeKey);
 }
 
 function optionDefault(field: RecordFieldDefinition): string | undefined {
   const explicit = field.defaultValue;
   if (typeof explicit === "string") {
     const found = field.options.find(
-      (option) => option.key === explicit || option.label === explicit,
+      (option) => option.optionKey === explicit || option.label === explicit,
     );
-    if (found?.enabled) return found.key;
+    if (found?.enabled) return found.optionKey;
   }
-  return field.options.find((option) => option.enabled && option.isDefault)?.key;
+  return field.options.find((option) => option.enabled && option.isDefault)?.optionKey;
 }
 
 function defaultData(definition: RecordTypeDefinition | undefined): RecordData {
@@ -79,10 +79,10 @@ function defaultData(definition: RecordTypeDefinition | undefined): RecordData {
       if (!field.enabled) return [];
       if (field.kind === "dictionary") {
         const value = optionDefault(field);
-        return value === undefined ? [] : [[field.key, value]];
+        return value === undefined ? [] : [[field.fieldKey, value]];
       }
       if (field.defaultValue === undefined) return [];
-      return [[field.key, field.defaultValue]];
+      return [[field.fieldKey, field.defaultValue]];
     }),
   );
 }
@@ -179,7 +179,7 @@ function SelectField({
   value: string | undefined;
   onChange: (value: string | undefined) => void;
 }) {
-  const options = field.options.filter((option) => option.enabled || option.key === value);
+  const options = field.options.filter((option) => option.enabled || option.optionKey === value);
   return (
     <div className="field-stack">
       <label className="field-label">
@@ -188,8 +188,8 @@ function SelectField({
       </label>
       <Select.Root
         disabled={!field.enabled}
-        itemToStringLabel={(key) =>
-          options.find((option) => option.key === key)?.label ?? String(key)
+        itemToStringLabel={(optionKey) =>
+          options.find((option) => option.optionKey === optionKey)?.label ?? String(optionKey)
         }
         value={value ?? null}
         onValueChange={(next) => onChange(next === null ? undefined : String(next))}
@@ -208,8 +208,8 @@ function SelectField({
                   <Select.Item
                     className="select-item"
                     disabled={!option.enabled}
-                    key={option.key}
-                    value={option.key}
+                    key={option.optionKey}
+                    value={option.optionKey}
                   >
                     <Select.ItemText>
                       {option.label}
@@ -251,7 +251,11 @@ function RecordTypePicker({
         }}
       >
         {recordTypes.map((definition) => (
-          <Toggle className="record-type-segment" key={definition.key} value={definition.key}>
+          <Toggle
+            className="record-type-segment"
+            key={definition.typeKey}
+            value={definition.typeKey}
+          >
             <span aria-hidden="true" className={recordTypeIconClass(definition.icon)} />
             <span>{definition.name}</span>
           </Toggle>
@@ -276,7 +280,7 @@ export default function RecordEditor({
     () => sortedTypes(recordTypes.filter((definition) => definition.enabled)),
     [recordTypes],
   );
-  const initialType = snapshot?.type ?? record?.type ?? availableTypes[0]?.key ?? "";
+  const initialType = snapshot?.type ?? record?.type ?? availableTypes[0]?.typeKey ?? "";
   const [type, setType] = useState(initialType);
   const definition = typeFor(recordTypes, type);
   const [occurredAt, setOccurredAt] = useState(
@@ -379,7 +383,7 @@ export default function RecordEditor({
   }
 
   const visibleFields = definition?.fields.filter(
-    (field) => field.enabled || data[field.key] !== undefined,
+    (field) => field.enabled || data[field.fieldKey] !== undefined,
   );
 
   return (
@@ -438,7 +442,7 @@ export default function RecordEditor({
               <Select.Popup className="select-popup">
                 <Select.List>
                   {availableTypes.map((item) => (
-                    <Select.Item className="select-item" key={item.key} value={item.key}>
+                    <Select.Item className="select-item" key={item.typeKey} value={item.typeKey}>
                       <Select.ItemText>{item.name}</Select.ItemText>
                       <Select.ItemIndicator>
                         <span aria-hidden="true" className="i-lucide-check" />
@@ -480,8 +484,8 @@ export default function RecordEditor({
                     <NumberInputField
                       field={field}
                       key={field.id}
-                      value={data[field.key] as number | undefined}
-                      onChange={(value) => setValue(field.key, value)}
+                      value={data[field.fieldKey] as number | undefined}
+                      onChange={(value) => setValue(field.fieldKey, value)}
                     />
                   );
                 }
@@ -490,8 +494,8 @@ export default function RecordEditor({
                     <TextInputField
                       field={field}
                       key={field.id}
-                      value={data[field.key] as string | undefined}
-                      onChange={(value) => setValue(field.key, value)}
+                      value={data[field.fieldKey] as string | undefined}
+                      onChange={(value) => setValue(field.fieldKey, value)}
                     />
                   );
                 }
@@ -499,8 +503,8 @@ export default function RecordEditor({
                   <SelectField
                     field={field}
                     key={field.id}
-                    value={data[field.key] as string | undefined}
-                    onChange={(value) => setValue(field.key, value)}
+                    value={data[field.fieldKey] as string | undefined}
+                    onChange={(value) => setValue(field.fieldKey, value)}
                   />
                 );
               })}

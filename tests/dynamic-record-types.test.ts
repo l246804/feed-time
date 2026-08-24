@@ -6,6 +6,8 @@ import { makeTempDir, spawnProdServer, stopServer, type TestServer } from "./hel
 let testServer: TestServer;
 let householdId = "";
 let babyId = "";
+let noteTypeKey = "";
+let noteFieldKey = "";
 
 beforeAll(async () => {
   ensureBuild();
@@ -17,6 +19,13 @@ beforeAll(async () => {
   householdId = household.data.household.id as string;
   const baby = await postJson(testServer.base, "/api/babies", { householdId, name: "宝宝" });
   babyId = baby.data.baby.id as string;
+  const noteType = await postJson(testServer.base, "/api/record-types", {
+    householdId,
+    name: "基础记录",
+    fields: [{ name: "数值", kind: "number" }],
+  });
+  noteTypeKey = noteType.data.recordType.typeKey as string;
+  noteFieldKey = noteType.data.recordType.fields[0].fieldKey as string;
 });
 
 afterAll(async () => {
@@ -37,21 +46,28 @@ describe("动态记录类型 API", () => {
 
     expect(createdType.status).toBe(200);
     const definition = createdType.data.recordType as {
-      key: string;
+      typeKey: string;
       name: string;
-      fields: { key: string; name: string; options: { key: string; label: string }[] }[];
+      fields: {
+        fieldKey: string;
+        name: string;
+        options: { optionKey: string; label: string }[];
+      }[];
     };
     expect(definition.name).toBe("用药");
+    expect(definition).not.toHaveProperty("type_key");
+    expect(definition.fields[0]).not.toHaveProperty("field_key");
+    expect(definition.fields[2].options[0]).not.toHaveProperty("option_key");
     const fieldKey = (name: string) =>
-      definition.fields.find((field) => field.name === name)?.key as string;
+      definition.fields.find((field) => field.name === name)?.fieldKey as string;
     const oral = definition.fields
       .find((field) => field.name === "方式")
-      ?.options.find((option) => option.label === "口服")?.key as string;
+      ?.options.find((option) => option.label === "口服")?.optionKey as string;
 
     const createdRecord = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
-      type: definition.key,
+      type: definition.typeKey,
       data: {
         [fieldKey("药名")]: "对乙酰氨基酚",
         [fieldKey("剂量")]: 2.5,
@@ -62,10 +78,12 @@ describe("动态记录类型 API", () => {
     const catalog = await getJson(testServer.base, `/api/record-types?householdId=${householdId}`);
 
     expect(createdRecord.status).toBe(200);
-    expect(createdRecord.data.record.type).toBe(definition.key);
+    expect(createdRecord.data.record.type).toBe(definition.typeKey);
     expect(createdRecord.data.record.data[fieldKey("剂量")]).toBe(2.5);
     expect(
-      catalog.data.recordTypes.some((type: { key: string }) => type.key === definition.key),
+      catalog.data.recordTypes.some(
+        (type: { typeKey: string }) => type.typeKey === definition.typeKey,
+      ),
     ).toBe(true);
   });
 
@@ -73,14 +91,14 @@ describe("动态记录类型 API", () => {
     const withoutNote = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
-      type: "formula",
-      data: { amountMl: 20 },
+      type: noteTypeKey,
+      data: { [noteFieldKey]: 20 },
     });
     const withNote = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
-      type: "formula",
-      data: { amountMl: 20, note: "睡前奶" },
+      type: noteTypeKey,
+      data: { [noteFieldKey]: 20, note: "睡前奶" },
     });
 
     expect(withoutNote.status).toBe(400);
@@ -115,13 +133,19 @@ describe("动态记录类型 API", () => {
       ],
     });
     const definition = createdType.data.recordType as {
-      key: string;
+      typeKey: string;
       fields: {
         id: string;
-        key: string;
+        fieldKey: string;
         name: string;
         enabled: boolean;
-        options: { id: string; key: string; label: string; enabled: boolean; isDefault: boolean }[];
+        options: {
+          id: string;
+          optionKey: string;
+          label: string;
+          enabled: boolean;
+          isDefault: boolean;
+        }[];
       }[];
     };
     const nameField = definition.fields.find((field) => field.name === "药名")!;
@@ -133,8 +157,12 @@ describe("动态记录类型 API", () => {
     const existing = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
-      type: definition.key,
-      data: { [nameField.key]: "退烧药", [methodField.key]: oral.key, note: "饭后" },
+      type: definition.typeKey,
+      data: {
+        [nameField.fieldKey]: "退烧药",
+        [methodField.fieldKey]: oral.optionKey,
+        note: "饭后",
+      },
     });
     const changed = await sendJson(
       testServer.base,
@@ -142,7 +170,11 @@ describe("动态记录类型 API", () => {
       {
         householdId,
         expectedVersion: 1,
-        data: { [nameField.key]: "外用药", [methodField.key]: external.key, note: "改为外用" },
+        data: {
+          [nameField.fieldKey]: "外用药",
+          [methodField.fieldKey]: external.optionKey,
+          note: "改为外用",
+        },
       },
       "PATCH",
     );
@@ -164,7 +196,11 @@ describe("动态记录类型 API", () => {
       {
         householdId,
         expectedVersion: 2,
-        data: { [nameField.key]: "退烧药", [methodField.key]: oral.key, note: "恢复旧版本" },
+        data: {
+          [nameField.fieldKey]: "退烧药",
+          [methodField.fieldKey]: oral.optionKey,
+          note: "恢复旧版本",
+        },
       },
       "PATCH",
     );
@@ -195,12 +231,16 @@ describe("动态记录类型 API", () => {
     const blocked = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
-      type: definition.key,
-      data: { [nameField.key]: "新药", [methodField.key]: oral.key, note: "不应保存" },
+      type: definition.typeKey,
+      data: {
+        [nameField.fieldKey]: "新药",
+        [methodField.fieldKey]: oral.optionKey,
+        note: "不应保存",
+      },
     });
     const catalog = await getJson(testServer.base, `/api/record-types?householdId=${householdId}`);
     const retained = catalog.data.recordTypes.find(
-      (recordType: { key: string }) => recordType.key === definition.key,
+      (recordType: { typeKey: string }) => recordType.typeKey === definition.typeKey,
     );
 
     expect(disabledField.data.recordType.fields).toContainEqual(
@@ -217,8 +257,8 @@ describe("动态记录类型 API", () => {
     expect(restored.data.record).toMatchObject({
       version: 3,
       data: {
-        [nameField.key]: "退烧药",
-        [methodField.key]: oral.key,
+        [nameField.fieldKey]: "退烧药",
+        [methodField.fieldKey]: oral.optionKey,
         note: "恢复旧版本",
       },
     });
@@ -228,7 +268,7 @@ describe("动态记录类型 API", () => {
     expect(blockedFieldEnable.status).toBe(400);
     expect(blocked.status).toBe(400);
     expect(retained.fields).toContainEqual(
-      expect.objectContaining({ id: nameField.id, key: nameField.key, enabled: false }),
+      expect.objectContaining({ id: nameField.id, fieldKey: nameField.fieldKey, enabled: false }),
     );
   });
 
@@ -240,14 +280,14 @@ describe("动态记录类型 API", () => {
     });
     const definition = createdType.data.recordType as {
       id: string;
-      key: string;
-      fields: { key: string }[];
+      typeKey: string;
+      fields: { fieldKey: string }[];
     };
     const createdRecord = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
-      type: definition.key,
-      data: { [definition.fields[0].key]: 1.5, note: "遵医嘱" },
+      type: definition.typeKey,
+      data: { [definition.fields[0].fieldKey]: 1.5, note: "遵医嘱" },
     });
     const disabled = await sendJson(
       testServer.base,
@@ -264,8 +304,8 @@ describe("动态记录类型 API", () => {
     const blocked = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
-      type: definition.key,
-      data: { [definition.fields[0].key]: 2, note: "不应新增" },
+      type: definition.typeKey,
+      data: { [definition.fields[0].fieldKey]: 2, note: "不应新增" },
     });
     const records = await getJson(
       testServer.base,

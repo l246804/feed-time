@@ -1,7 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { createError } from "h3";
 import { createCaregiverSession } from "./auth";
-import { seedHouseholdConfig } from "./config";
 import { ensureSchema, getDb, withTransaction } from "./db";
 import { throwNotFound } from "./validation";
 
@@ -81,7 +80,6 @@ export async function createHousehold(name: string, nickname: string): Promise<C
       INSERT INTO caregiver (id, household_id, nickname, created_at)
       VALUES (${caregiverId}, ${householdId}, ${nickname}, ${now})
     `;
-    await seedHouseholdConfig(db, householdId, now);
     sessionToken = await createCaregiverSession(db, householdId, caregiverId);
   });
 

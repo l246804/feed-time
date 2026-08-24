@@ -44,6 +44,28 @@ describe("动态记录类型迁移", () => {
       await stopServer(server.server);
 
       const database = new DatabaseSync(join(directory, ".data/feed-time.sqlite"));
+      const insertDictionary = database.prepare(
+        `INSERT INTO dictionary_item
+          (id, household_id, kind, item_key, label, sort_order, enabled, is_default,
+           created_at, updated_at)
+         VALUES (?, ?, 'diaper_amount', ?, ?, ?, 1, 0, ?, ?)`,
+      );
+      for (const [sortOrder, [itemKey, label]] of [
+        ["small", "少"],
+        ["medium", "中"],
+        ["large", "多"],
+        ["very_large", "超多"],
+      ].entries()) {
+        insertDictionary.run(
+          `legacy-dictionary-${sortOrder}`,
+          householdId,
+          itemKey,
+          label,
+          sortOrder,
+          "2026-08-20T00:00:00.000Z",
+          "2026-08-20T00:00:00.000Z",
+        );
+      }
       database
         .prepare(
           `UPDATE dictionary_item
@@ -61,7 +83,8 @@ describe("动态记录类型迁移", () => {
         WHERE version IN (
           '0003-record-defaults',
           '0004-dynamic-record-types',
-          '0005-legacy-dictionary-import'
+          '0005-legacy-dictionary-import',
+          '0006-optional-feeding-defaults'
         );
       `);
       database
@@ -150,13 +173,13 @@ describe("动态记录类型迁移", () => {
         token,
       );
       const legacyDefinition = catalog.data.recordTypes.find(
-        (recordType: { key: string }) => recordType.key === "feed",
+        (recordType: { typeKey: string }) => recordType.typeKey === "feed",
       );
       const diaperDefinition = catalog.data.recordTypes.find(
-        (recordType: { key: string }) => recordType.key === "diaper",
+        (recordType: { typeKey: string }) => recordType.typeKey === "diaper",
       );
       const legacyEventDefinition = catalog.data.recordTypes.find(
-        (recordType: { key: string }) => recordType.key === "special_event",
+        (recordType: { typeKey: string }) => recordType.typeKey === "special_event",
       );
       const reenable = await authorizedJson(
         server.base,
@@ -187,31 +210,35 @@ describe("动态记录类型迁移", () => {
       );
 
       expect(catalog.status).toBe(200);
-      expect(legacyDefinition).toMatchObject({ key: "feed", name: "旧版喂养", enabled: false });
-      expect(legacyDefinition.fields.map((field: { key: string }) => field.key)).toEqual(
+      expect(legacyDefinition).toMatchObject({
+        typeKey: "feed",
+        name: "旧版喂养",
+        enabled: false,
+      });
+      expect(legacyDefinition.fields.map((field: { fieldKey: string }) => field.fieldKey)).toEqual(
         expect.arrayContaining(["breastMinutes", "formulaMl", "waterMl"]),
       );
       expect(diaperDefinition.fields).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            key: "urineAmount",
+            fieldKey: "urineAmount",
             defaultValue: "large",
             options: expect.arrayContaining([
-              expect.objectContaining({ key: "large", isDefault: true }),
+              expect.objectContaining({ optionKey: "large", isDefault: true }),
             ]),
           }),
         ]),
       );
       expect(legacyEventDefinition).toMatchObject({
-        key: "special_event",
+        typeKey: "special_event",
         enabled: false,
         fields: [
           expect.objectContaining({
-            key: "eventType",
+            fieldKey: "eventType",
             kind: "dictionary",
             options: expect.arrayContaining([
               expect.objectContaining({
-                key: "vaccination",
+                optionKey: "vaccination",
                 label: "接种",
                 enabled: true,
                 isDefault: false,

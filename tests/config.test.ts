@@ -20,15 +20,16 @@ afterAll(async () => {
   await stopServer(testServer.server);
 });
 
-describe("家庭配置与旧全局字典", () => {
-  it("服务端统一维护步进、聚合窗口、排序和默认值", async () => {
+describe("家庭配置与自定义字典", () => {
+  it("服务端统一维护步进、聚合窗口和家庭自定义字典", async () => {
     const initial = await getJson(testServer.base, `/api/config?householdId=${householdId}`);
     expect(initial.status).toBe(200);
-    expect(initial.data.config.mlStep).toBe(5);
-    expect(initial.data.config.milkDefaultMl).toBe(10);
-    expect(initial.data.config.waterDefaultMl).toBe(10);
+    expect(initial.data.config.mlStep).toBeNull();
+    expect(initial.data.config.milkDefaultMl).toBeNull();
+    expect(initial.data.config.waterDefaultMl).toBeNull();
     expect(initial.data.config.groupWindowMinutes).toBe(5);
-    expect(initial.data.config.dictionaries.diaper_amount[1].isDefault).toBe(true);
+    expect(initial.data.config.dictionaries.diaper_amount).toEqual([]);
+    expect(initial.data.config.dictionaries.special_event).toEqual([]);
 
     const invalidDefaults = await sendJson(
       testServer.base,
@@ -102,7 +103,15 @@ describe("家庭配置与旧全局字典", () => {
       { householdId, enabled: false },
       "PATCH",
     );
+    const backupItem = await postJson(testServer.base, "/api/dictionary", {
+      householdId,
+      kind: "special_event",
+      itemKey: "backup",
+      label: "备用",
+      sortOrder: 2,
+    });
     expect(disabledAppointment.status).toBe(200);
+    expect(backupItem.status).toBe(200);
     const deletedMedicine = await sendJson(
       testServer.base,
       `/api/dictionary/${medicineItem.data.item.id}?householdId=${householdId}`,

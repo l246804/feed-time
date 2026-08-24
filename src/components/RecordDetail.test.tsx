@@ -35,7 +35,7 @@ const currentRecord: RecordItem = {
 const recordTypes: RecordTypeDefinition[] = [
   {
     id: "feed",
-    key: "feed",
+    typeKey: "feed",
     name: "喂养",
     icon: "baby",
     sortOrder: 0,
@@ -43,7 +43,7 @@ const recordTypes: RecordTypeDefinition[] = [
     fields: [
       {
         id: "formula",
-        key: "formulaMl",
+        fieldKey: "formulaMl",
         name: "奶粉",
         kind: "number",
         required: false,

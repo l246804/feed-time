@@ -83,7 +83,6 @@ export async function createHousehold(
 ): Promise<{
   household: { id: string; name: string; inviteCode: string };
   caregiver: { id: string; nickname: string };
-  config: HouseholdConfig;
   sessionToken: string;
 }> {
   return sendJson("/api/households", { name, nickname });

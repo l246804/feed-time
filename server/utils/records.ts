@@ -152,6 +152,13 @@ function assertMlStep(value: number, step: number, label: string): number {
   return result;
 }
 
+function requireLegacyMlStep(config: HouseholdConfig): number {
+  if (config.mlStep === null) {
+    throw createError({ statusCode: 400, statusMessage: "旧版记录类型已不可用于新家庭" });
+  }
+  return config.mlStep;
+}
+
 const dictionaryKindByField = {
   urineAmount: "diaper_amount",
   stoolAmount: "diaper_amount",
@@ -352,7 +359,7 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
     validateRecordData(
       input.type as LegacyRecordType,
       input.data,
-      config.mlStep,
+      requireLegacyMlStep(config),
       config.dictionaries,
     );
   const now = new Date().toISOString();
@@ -462,7 +469,7 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
     validateRecordData(
       current.type as LegacyRecordType,
       input.data,
-      config.mlStep,
+      requireLegacyMlStep(config),
       config.dictionaries,
       preservedDictionaryValues,
     );

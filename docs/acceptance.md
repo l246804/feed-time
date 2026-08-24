@@ -4,18 +4,19 @@
 
 ## 自动化证据
 
-| 范围                                              | 证据                                                                                   |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| React 引导、底部导航、全页新增入口与主题切换      | `src/App.test.tsx`                                                                     |
-| 单一视口滚动容器与无弹窗主流程                    | `src/components/AppPage.test.tsx`、`src/components/RecordDetail.test.tsx`              |
-| 数值、文本、字典三类字段的通用表单                | `src/components/RecordEditor.test.tsx`                                                 |
-| 新增、启停记录类型及字段配置                      | `src/components/RecordTypeEditorView.test.tsx`、`src/components/SettingsView.test.tsx` |
-| 通用时间线摘要                                    | `src/components/RecordTimeline.test.tsx`                                               |
-| 动态类型 API、必填备注与字段/选项软停用           | `tests/dynamic-record-types.test.ts`                                                   |
-| 0002 旧库升级、版本/状态/数据及自定义字典原样保留 | `tests/dynamic-record-migration.test.ts`                                               |
-| 版本冲突、作废恢复和旧接口兼容                    | `tests/records-v2.test.ts`                                                             |
-| 家庭配置与字典                                    | `tests/config.test.ts`                                                                 |
-| 生产页面、数据库版本、PWA 静态资源与开发服务      | `tests/health.test.ts`、`tests/dev-smoke.test.ts`                                      |
+| 范围                                              | 证据                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 新家庭空记录类型目录、配置与设置页空状态          | `tests/households.test.ts`、`tests/config.test.ts`、`src/components/SettingsView.test.tsx` |
+| React 引导、底部导航、全页新增入口与主题切换      | `src/App.test.tsx`                                                                         |
+| 单一视口滚动容器与无弹窗主流程                    | `src/components/AppPage.test.tsx`、`src/components/RecordDetail.test.tsx`                  |
+| 数值、文本、字典三类字段的通用表单                | `src/components/RecordEditor.test.tsx`                                                     |
+| 新增、启停记录类型及字段配置                      | `src/components/RecordTypeEditorView.test.tsx`、`src/components/SettingsView.test.tsx`     |
+| 通用时间线摘要                                    | `src/components/RecordTimeline.test.tsx`                                                   |
+| 动态类型 API、必填备注与字段/选项软停用           | `tests/dynamic-record-types.test.ts`                                                       |
+| 0002 旧库升级、版本/状态/数据及自定义字典原样保留 | `tests/dynamic-record-migration.test.ts`                                                   |
+| 版本冲突、作废恢复和旧接口兼容                    | `tests/records-v2.test.ts`                                                                 |
+| 家庭配置与字典                                    | `tests/config.test.ts`                                                                     |
+| 生产页面、数据库版本、PWA 静态资源与开发服务      | `tests/health.test.ts`、`tests/dev-smoke.test.ts`                                          |
 
 运行全部检查：
 

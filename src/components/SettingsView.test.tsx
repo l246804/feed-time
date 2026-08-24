@@ -31,7 +31,7 @@ const config: HouseholdConfig = {
 const recordTypes: RecordTypeDefinition[] = [
   {
     id: "medicine-id",
-    key: "medicine",
+    typeKey: "medicine",
     name: "用药",
     icon: "notebook-pen",
     sortOrder: 0,
@@ -39,7 +39,7 @@ const recordTypes: RecordTypeDefinition[] = [
     fields: [
       {
         id: "dose-id",
-        key: "dose",
+        fieldKey: "dose",
         name: "剂量",
         kind: "number",
         required: true,
@@ -51,7 +51,7 @@ const recordTypes: RecordTypeDefinition[] = [
       },
       {
         id: "method-id",
-        key: "method",
+        fieldKey: "method",
         name: "方式",
         kind: "dictionary",
         required: false,
@@ -60,7 +60,7 @@ const recordTypes: RecordTypeDefinition[] = [
         options: [
           {
             id: "oral-id",
-            key: "oral",
+            optionKey: "oral",
             label: "口服",
             sortOrder: 0,
             enabled: true,
@@ -105,10 +105,30 @@ afterEach(() => {
 });
 
 describe("动态记录设置", () => {
+  it("空目录显示明确提示和新增入口", () => {
+    const onAddRecordType = vi.fn();
+
+    render(
+      <SettingsView
+        config={config}
+        onAddRecordType={onAddRecordType}
+        onConfigChange={() => undefined}
+        onRecordTypesChange={() => undefined}
+        recordTypes={[]}
+        session={session}
+      />,
+    );
+
+    expect(screen.getByText("还没有记录类型")).toBeTruthy();
+    expect(screen.getByText("先添加一个适合家庭的记录类型，再开始记录照护事实。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "新增记录类型" }));
+    expect(onAddRecordType).toHaveBeenCalledOnce();
+  });
+
   it("并发切换不同类型时按最新状态合并逆序响应", async () => {
     const sleepType: RecordTypeDefinition = {
       id: "sleep-id",
-      key: "sleep",
+      typeKey: "sleep",
       name: "睡眠",
       icon: "moon",
       sortOrder: 1,
@@ -258,7 +278,7 @@ describe("动态记录设置", () => {
   it("并发切换同一类型的字段和选项时只合并各自目标", async () => {
     const externalOption = {
       id: "external-id",
-      key: "external",
+      optionKey: "external",
       label: "外用",
       sortOrder: 1,
       enabled: true,
@@ -333,7 +353,7 @@ describe("动态记录设置", () => {
         recordTypes={[
           {
             id: "legacy-feed",
-            key: "feed",
+            typeKey: "feed",
             name: "旧版喂养",
             icon: "baby",
             sortOrder: 10,

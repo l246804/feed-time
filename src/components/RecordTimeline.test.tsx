@@ -43,7 +43,7 @@ const config: HouseholdConfig = {
 const recordTypes: RecordTypeDefinition[] = [
   {
     id: "feed",
-    key: "feed",
+    typeKey: "feed",
     name: "旧版喂养",
     icon: "baby",
     sortOrder: 0,
@@ -51,7 +51,7 @@ const recordTypes: RecordTypeDefinition[] = [
     fields: [
       {
         id: "formula",
-        key: "formulaMl",
+        fieldKey: "formulaMl",
         name: "奶粉",
         kind: "number",
         required: false,
@@ -65,7 +65,7 @@ const recordTypes: RecordTypeDefinition[] = [
   },
   {
     id: "medicine",
-    key: "medicine",
+    typeKey: "medicine",
     name: "用药",
     icon: "pill",
     sortOrder: 1,
@@ -73,7 +73,7 @@ const recordTypes: RecordTypeDefinition[] = [
     fields: [
       {
         id: "dose",
-        key: "dose",
+        fieldKey: "dose",
         name: "剂量",
         kind: "number",
         required: true,
@@ -85,7 +85,7 @@ const recordTypes: RecordTypeDefinition[] = [
       },
       {
         id: "method",
-        key: "method",
+        fieldKey: "method",
         name: "方式",
         kind: "dictionary",
         required: true,
@@ -94,7 +94,7 @@ const recordTypes: RecordTypeDefinition[] = [
         options: [
           {
             id: "oral",
-            key: "oral",
+            optionKey: "oral",
             label: "口服",
             sortOrder: 0,
             enabled: true,

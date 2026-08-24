@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS baby (
 
 CREATE TABLE IF NOT EXISTS household_config (
   household_id TEXT PRIMARY KEY,
-  ml_step INTEGER NOT NULL DEFAULT 5 CHECK (ml_step > 0),
+  ml_step INTEGER CHECK (ml_step > 0),
   group_window_minutes INTEGER NOT NULL DEFAULT 5 CHECK (group_window_minutes > 0),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -111,8 +111,31 @@ CREATE INDEX IF NOT EXISTS idx_caregiver_session_caregiver ON caregiver_session(
 `;
 
 const RECORD_DEFAULTS_MIGRATION = `
-ALTER TABLE household_config ADD COLUMN milk_default_ml INTEGER NOT NULL DEFAULT 10 CHECK (milk_default_ml >= 0);
-ALTER TABLE household_config ADD COLUMN water_default_ml INTEGER NOT NULL DEFAULT 10 CHECK (water_default_ml >= 0);
+ALTER TABLE household_config ADD COLUMN milk_default_ml INTEGER CHECK (milk_default_ml >= 0);
+ALTER TABLE household_config ADD COLUMN water_default_ml INTEGER CHECK (water_default_ml >= 0);
+`;
+
+const OPTIONAL_FEEDING_DEFAULTS_MIGRATION = `
+CREATE TABLE household_config_next (
+  household_id TEXT PRIMARY KEY,
+  ml_step INTEGER CHECK (ml_step > 0),
+  milk_default_ml INTEGER CHECK (milk_default_ml >= 0),
+  water_default_ml INTEGER CHECK (water_default_ml >= 0),
+  group_window_minutes INTEGER NOT NULL DEFAULT 5 CHECK (group_window_minutes > 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE
+);
+
+INSERT INTO household_config_next
+  (household_id, ml_step, milk_default_ml, water_default_ml,
+   group_window_minutes, created_at, updated_at)
+SELECT household_id, ml_step, milk_default_ml, water_default_ml,
+       group_window_minutes, created_at, updated_at
+FROM household_config;
+
+DROP TABLE household_config;
+ALTER TABLE household_config_next RENAME TO household_config;
 `;
 
 const DYNAMIC_RECORD_TYPES_MIGRATION = `
@@ -182,6 +205,7 @@ const MIGRATIONS = [
   { version: "0003-record-defaults", sql: RECORD_DEFAULTS_MIGRATION },
   { version: "0004-dynamic-record-types", sql: DYNAMIC_RECORD_TYPES_MIGRATION },
   { version: "0005-legacy-dictionary-import", sql: LEGACY_DICTIONARY_IMPORT_MIGRATION },
+  { version: "0006-optional-feeding-defaults", sql: OPTIONAL_FEEDING_DEFAULTS_MIGRATION },
 ];
 
 async function initSchema(db: AppDatabase): Promise<void> {

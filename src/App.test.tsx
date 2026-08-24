@@ -126,6 +126,54 @@ describe("React 应用引导", () => {
     expect(await screen.findByRole("heading", { name: "记录配置" })).toBeTruthy();
   });
 
+  it("新家庭还没有宝宝时也能从 MUI 主导航进入空记录类型设置", async () => {
+    window.localStorage.setItem(
+      "feedtime.session",
+      JSON.stringify({
+        householdId: "household",
+        householdName: "新家庭",
+        inviteCode: "ABC123",
+        caregiverId: "caregiver",
+        caregiverNickname: "妈妈",
+        sessionToken: "session-token",
+      }),
+    );
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (path.startsWith("/api/config?")) {
+        return new Response(
+          JSON.stringify({
+            config: {
+              householdId: "household",
+              mlStep: null,
+              milkDefaultMl: null,
+              waterDefaultMl: null,
+              groupWindowMinutes: 5,
+              dictionaries: {
+                diaper_amount: [],
+                diaper_shape: [],
+                diaper_color: [],
+                special_event: [],
+              },
+            },
+          }),
+        );
+      }
+      if (path.startsWith("/api/babies?")) return new Response(JSON.stringify({ babies: [] }));
+      if (path.startsWith("/api/record-types?")) {
+        return new Response(JSON.stringify({ recordTypes: [] }));
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "先添加宝宝" });
+    fireEvent.click(await screen.findByRole("button", { name: "设置" }));
+    expect(await screen.findByText("还没有记录类型")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "新增记录类型" })).toBeTruthy();
+  });
+
   it("关闭新增记录后再次打开会重置上一次的表单", async () => {
     const config = {
       householdId: "household",
@@ -153,7 +201,7 @@ describe("React 应用引导", () => {
     const recordTypes = [
       {
         id: "formula",
-        key: "formula",
+        typeKey: "formula",
         name: "奶粉",
         icon: "milk",
         sortOrder: 0,
@@ -162,7 +210,7 @@ describe("React 应用引导", () => {
       },
       {
         id: "diaper",
-        key: "diaper",
+        typeKey: "diaper",
         name: "尿布",
         icon: "package",
         sortOrder: 1,
@@ -272,7 +320,7 @@ describe("React 应用引导", () => {
     const recordTypes = [
       {
         id: "formula",
-        key: "formula",
+        typeKey: "formula",
         name: "奶粉",
         icon: "milk",
         sortOrder: 0,
@@ -280,7 +328,7 @@ describe("React 应用引导", () => {
         fields: [
           {
             id: "amount",
-            key: "amountMl",
+            fieldKey: "amountMl",
             name: "奶量",
             kind: "number",
             required: true,

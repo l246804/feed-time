@@ -562,12 +562,14 @@ function BottomNavigation({
   view,
   onAdd,
   onViewChange,
+  canAdd,
 }: {
   view: AppView;
   onAdd: () => void;
   onViewChange: (view: AppView) => void;
+  canAdd: boolean;
 }) {
-  const items = navigationItems(view, onAdd, onViewChange);
+  const items = navigationItems(view, onAdd, onViewChange, canAdd);
   return (
     <Paper
       aria-label="底部导航"
@@ -583,6 +585,7 @@ function BottomNavigation({
             key={item.value}
             label={item.label}
             onClick={item.onClick}
+            disabled={item.disabled}
             value={item.value}
           />
         ))}
@@ -591,7 +594,12 @@ function BottomNavigation({
   );
 }
 
-function navigationItems(view: AppView, onAdd: () => void, onViewChange: (view: AppView) => void) {
+function navigationItems(
+  view: AppView,
+  onAdd: () => void,
+  onViewChange: (view: AppView) => void,
+  canAdd: boolean,
+) {
   return [
     {
       value: "timeline",
@@ -606,6 +614,7 @@ function navigationItems(view: AppView, onAdd: () => void, onViewChange: (view: 
       icon: <AddCircleOutlineIcon />,
       selected: false,
       onClick: onAdd,
+      disabled: !canAdd,
     },
     {
       value: "settings",
@@ -621,12 +630,14 @@ function WideNavigation({
   view,
   onAdd,
   onViewChange,
+  canAdd,
 }: {
   view: AppView;
   onAdd: () => void;
   onViewChange: (view: AppView) => void;
+  canAdd: boolean;
 }) {
-  const items = navigationItems(view, onAdd, onViewChange);
+  const items = navigationItems(view, onAdd, onViewChange, canAdd);
   return (
     <Paper
       aria-label="主导航"
@@ -647,6 +658,7 @@ function WideNavigation({
         {items.map((item) => (
           <ListItemButton
             aria-current={item.selected ? "page" : undefined}
+            disabled={item.disabled}
             key={item.value}
             onClick={item.onClick}
             selected={item.selected}
@@ -1009,7 +1021,7 @@ function AppContent() {
             {contextError}
           </p>
         )}
-        {!loadingContext && !contextError && babies.length === 0 && (
+        {!loadingContext && !contextError && babies.length === 0 && view !== "settings" && (
           <BabySetupView
             onCreated={(baby) => {
               setBabies([baby]);
@@ -1020,18 +1032,18 @@ function AppContent() {
             session={session}
           />
         )}
+        {!loadingContext && !contextError && config && view === "settings" && (
+          <SettingsView
+            config={config}
+            onAddRecordType={openRecordTypeEditor}
+            onConfigChange={setConfig}
+            onRecordTypesChange={setRecordTypes}
+            recordTypes={recordTypes}
+            session={session}
+          />
+        )}
         {!loadingContext && !contextError && config && babies.length > 0 && babyId && (
           <>
-            {view === "settings" && (
-              <SettingsView
-                config={config}
-                onAddRecordType={openRecordTypeEditor}
-                onConfigChange={setConfig}
-                onRecordTypesChange={setRecordTypes}
-                recordTypes={recordTypes}
-                session={session}
-              />
-            )}
             {view === "timeline" && (
               <div className="page-stack timeline-page">
                 <section className="page-heading timeline-heading">
@@ -1077,11 +1089,20 @@ function AppContent() {
       </main>
 
       {config &&
-        babyId &&
         (wide ? (
-          <WideNavigation onAdd={openRecordFlow} onViewChange={changeMainView} view={view} />
+          <WideNavigation
+            canAdd={Boolean(babyId)}
+            onAdd={openRecordFlow}
+            onViewChange={changeMainView}
+            view={view}
+          />
         ) : (
-          <BottomNavigation onAdd={openRecordFlow} onViewChange={changeMainView} view={view} />
+          <BottomNavigation
+            canAdd={Boolean(babyId)}
+            onAdd={openRecordFlow}
+            onViewChange={changeMainView}
+            view={view}
+          />
         ))}
 
       <AddBabyDialog

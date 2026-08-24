@@ -7,7 +7,7 @@ export type RecordFieldKind = "number" | "text" | "dictionary";
 
 export interface RecordFieldOption {
   id: string;
-  key: string;
+  optionKey: string;
   label: string;
   sortOrder: number;
   enabled: boolean;
@@ -16,7 +16,7 @@ export interface RecordFieldOption {
 
 export interface RecordFieldDefinition {
   id: string;
-  key: string;
+  fieldKey: string;
   name: string;
   kind: RecordFieldKind;
   required: boolean;
@@ -30,7 +30,7 @@ export interface RecordFieldDefinition {
 
 export interface RecordTypeDefinition {
   id: string;
-  key: string;
+  typeKey: string;
   name: string;
   icon: string;
   sortOrder: number;
@@ -88,9 +88,9 @@ export interface DictionaryItem {
 
 export interface HouseholdConfig {
   householdId: string;
-  mlStep: number;
-  milkDefaultMl: number;
-  waterDefaultMl: number;
+  mlStep: number | null;
+  milkDefaultMl: number | null;
+  waterDefaultMl: number | null;
   groupWindowMinutes: number;
   dictionaries: Record<DictionaryKind, DictionaryItem[]>;
 }

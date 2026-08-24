@@ -15,24 +15,40 @@ afterAll(async () => {
 });
 
 describe("家庭、宝宝与服务端配置", () => {
-  it("创建家庭时返回照护者、邀请码、宝宝上下文配置和有序字典", async () => {
+  it("创建家庭时只建立家庭会话，记录类型目录和字典保持为空", async () => {
     const created = await postJson(testServer.base, "/api/households", {
       name: "团团家",
       nickname: "妈妈",
     });
+    const config = await getJson(
+      testServer.base,
+      `/api/config?householdId=${created.data.household.id}`,
+    );
+    const catalog = await getJson(
+      testServer.base,
+      `/api/record-types?householdId=${created.data.household.id}`,
+    );
+    const dictionaries = await getJson(
+      testServer.base,
+      `/api/dictionary?householdId=${created.data.household.id}`,
+    );
 
     expect(created.status).toBe(200);
     expect(created.data.household.inviteCode).toMatch(/^[A-Z2-9]{6}$/);
     expect(created.data.caregiver.nickname).toBe("妈妈");
     expect(created.data.sessionToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(created.data.config.mlStep).toBe(5);
-    expect(created.data.config.milkDefaultMl).toBe(10);
-    expect(created.data.config.waterDefaultMl).toBe(10);
-    expect(created.data.config.groupWindowMinutes).toBe(5);
-    expect(created.data.config.dictionaries.diaper_amount[1].isDefault).toBe(true);
-    expect(created.data.config.dictionaries.diaper_amount[0].sortOrder).toBeLessThan(
-      created.data.config.dictionaries.diaper_amount[1].sortOrder,
-    );
+    expect(created.data.config).toBeUndefined();
+    expect(config.data.config.mlStep).toBeNull();
+    expect(config.data.config.milkDefaultMl).toBeNull();
+    expect(config.data.config.waterDefaultMl).toBeNull();
+    expect(config.data.config.groupWindowMinutes).toBe(5);
+    expect(config.data.config.dictionaries.diaper_amount).toEqual([]);
+    expect(catalog.data.recordTypes).toEqual([]);
+    expect(
+      Object.values(dictionaries.data.dictionaries as Record<string, unknown[]>).every(
+        (items) => items.length === 0,
+      ),
+    ).toBe(true);
   });
 
   it("宝宝只属于自己的家庭，加入家庭后可以获得照护者身份", async () => {

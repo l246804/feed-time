@@ -26,7 +26,7 @@ describe("记录类型配置页", () => {
         JSON.stringify({
           recordType: {
             id: "medicine",
-            key: "medicine",
+            typeKey: "medicine",
             name: "用药",
             icon: "notebook-pen",
             sortOrder: 0,

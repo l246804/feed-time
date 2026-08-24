@@ -21,7 +21,7 @@ const session: Session = {
 const recordTypes: RecordTypeDefinition[] = [
   {
     id: "formula",
-    key: "formula",
+    typeKey: "formula",
     name: "奶粉",
     icon: "milk",
     sortOrder: 0,
@@ -29,7 +29,7 @@ const recordTypes: RecordTypeDefinition[] = [
     fields: [
       {
         id: "formula-amount",
-        key: "amountMl",
+        fieldKey: "amountMl",
         name: "奶量",
         kind: "number",
         required: true,
@@ -44,7 +44,7 @@ const recordTypes: RecordTypeDefinition[] = [
   },
   {
     id: "water",
-    key: "water",
+    typeKey: "water",
     name: "喝水",
     icon: "glass-water",
     sortOrder: 1,
@@ -52,7 +52,7 @@ const recordTypes: RecordTypeDefinition[] = [
     fields: [
       {
         id: "water-amount",
-        key: "amountMl",
+        fieldKey: "amountMl",
         name: "水量",
         kind: "number",
         required: true,
@@ -67,7 +67,7 @@ const recordTypes: RecordTypeDefinition[] = [
   },
   {
     id: "diaper",
-    key: "diaper",
+    typeKey: "diaper",
     name: "尿布",
     icon: "package",
     sortOrder: 2,
@@ -75,7 +75,7 @@ const recordTypes: RecordTypeDefinition[] = [
     fields: [
       {
         id: "urine",
-        key: "urineAmount",
+        fieldKey: "urineAmount",
         name: "小便量",
         kind: "dictionary",
         required: false,
@@ -85,7 +85,7 @@ const recordTypes: RecordTypeDefinition[] = [
         options: [
           {
             id: "medium",
-            key: "medium",
+            optionKey: "medium",
             label: "中",
             sortOrder: 0,
             enabled: true,
@@ -102,7 +102,7 @@ describe("记录编辑器", () => {
     const medicineTypes: RecordTypeDefinition[] = [
       {
         id: "medicine",
-        key: "medicine",
+        typeKey: "medicine",
         name: "用药",
         icon: "pill",
         sortOrder: 0,
@@ -110,7 +110,7 @@ describe("记录编辑器", () => {
         fields: [
           {
             id: "medicine-name",
-            key: "medicineName",
+            fieldKey: "medicineName",
             name: "药名",
             kind: "text",
             required: true,
@@ -120,7 +120,7 @@ describe("记录编辑器", () => {
           },
           {
             id: "medicine-dose",
-            key: "dose",
+            fieldKey: "dose",
             name: "剂量",
             kind: "number",
             required: true,
@@ -132,7 +132,7 @@ describe("记录编辑器", () => {
           },
           {
             id: "medicine-method",
-            key: "method",
+            fieldKey: "method",
             name: "方式",
             kind: "dictionary",
             required: true,
@@ -141,7 +141,7 @@ describe("记录编辑器", () => {
             options: [
               {
                 id: "oral",
-                key: "oral",
+                optionKey: "oral",
                 label: "口服",
                 sortOrder: 0,
                 enabled: true,
@@ -212,7 +212,7 @@ describe("记录编辑器", () => {
     const optionalDictionaryTypes: RecordTypeDefinition[] = [
       {
         id: "medicine",
-        key: "medicine",
+        typeKey: "medicine",
         name: "用药",
         icon: "pill",
         sortOrder: 0,
@@ -220,7 +220,7 @@ describe("记录编辑器", () => {
         fields: [
           {
             id: "method",
-            key: "method",
+            fieldKey: "method",
             name: "方式",
             kind: "dictionary",
             required: false,
@@ -229,7 +229,7 @@ describe("记录编辑器", () => {
             options: [
               {
                 id: "oral",
-                key: "oral",
+                optionKey: "oral",
                 label: "口服",
                 sortOrder: 0,
                 enabled: true,

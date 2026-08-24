@@ -1,5 +1,10 @@
-import { Button } from "@base-ui/react/button";
-import { NumberField } from "@base-ui/react/number-field";
+import AddIcon from "@mui/icons-material/Add";
+import RemoveIcon from "@mui/icons-material/Remove";
+import SaveIcon from "@mui/icons-material/Save";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
+import ViewModuleIcon from "@mui/icons-material/ViewModule";
+import { Button } from "@mui/material";
 import { useEffect, useState } from "react";
 import {
   ApiError,
@@ -30,27 +35,42 @@ function NumberSetting({
   onChange: (value: number) => void;
 }) {
   return (
-    <NumberField.Root
-      className="field-stack"
-      max={max}
-      min={min}
-      step={1}
-      value={value}
-      onValueChange={(next) => {
-        if (next !== null) onChange(next);
-      }}
-    >
+    <div className="field-stack">
       <label className="field-label">{label}</label>
-      <NumberField.Group className="number-field-group">
-        <NumberField.Decrement aria-label={`${label}减少`} className="step-button">
-          <span aria-hidden="true" className="i-lucide-minus" />
-        </NumberField.Decrement>
-        <NumberField.Input aria-label={label} className="number-input" />
-        <NumberField.Increment aria-label={`${label}增加`} className="step-button">
-          <span aria-hidden="true" className="i-lucide-plus" />
-        </NumberField.Increment>
-      </NumberField.Group>
-    </NumberField.Root>
+      <div className="number-field-group">
+        <Button
+          aria-label={`${label}减少`}
+          className="step-button"
+          disabled={value <= min}
+          onClick={() => onChange(Math.max(min, value - 1))}
+          type="button"
+        >
+          <RemoveIcon fontSize="small" />
+        </Button>
+        <input
+          aria-label={label}
+          className="number-input"
+          max={max}
+          min={min}
+          step={1}
+          type="number"
+          value={value}
+          onChange={(event) => {
+            const next = Number(event.target.value);
+            if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)));
+          }}
+        />
+        <Button
+          aria-label={`${label}增加`}
+          className="step-button"
+          disabled={value >= max}
+          onClick={() => onChange(Math.min(max, value + 1))}
+          type="button"
+        >
+          <AddIcon fontSize="small" />
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -245,102 +265,118 @@ export default function SettingsView({
             <h2 id="record-types-title">记录类型</h2>
             <p>每个类型可包含数值、文本和字典字段；每条记录都会要求填写备注。</p>
           </div>
-          <Button className="primary-button compact-button" onClick={onAddRecordType} type="button">
-            <span aria-hidden="true" className="i-lucide-plus" />
-            新增记录类型
-          </Button>
+          {recordTypes.length > 0 && (
+            <Button
+              className="primary-button compact-button"
+              onClick={onAddRecordType}
+              startIcon={<AddIcon />}
+              type="button"
+            >
+              新增记录类型
+            </Button>
+          )}
         </div>
 
-        <div className="record-type-settings-list">
-          {recordTypes.map((recordType) => {
-            const readOnly = isReadOnlyLegacyRecordType(recordType.key);
-            return (
-              <article className="record-type-settings-row" key={recordType.id}>
-                <div className="record-type-settings-icon" aria-hidden="true">
-                  <span className={recordTypeIconClass(recordType.icon)} />
-                </div>
-                <div className="record-type-settings-main">
-                  <div className="record-type-settings-heading">
-                    <strong>{recordType.name}</strong>
-                    <span
-                      className={
-                        recordType.enabled ? "status-pill" : "status-pill status-pill-muted"
-                      }
-                    >
-                      {readOnly ? "历史只读" : recordType.enabled ? "启用" : "停用"}
-                    </span>
+        {recordTypes.length === 0 ? (
+          <div className="empty-state settings-empty-state">
+            <ViewModuleIcon aria-hidden="true" />
+            <strong>还没有记录类型</strong>
+            <span>先添加一个适合家庭的记录类型，再开始记录照护事实。</span>
+            <Button
+              className="primary-button"
+              onClick={onAddRecordType}
+              startIcon={<AddIcon />}
+              type="button"
+            >
+              新增记录类型
+            </Button>
+          </div>
+        ) : (
+          <div className="record-type-settings-list">
+            {recordTypes.map((recordType) => {
+              const readOnly = isReadOnlyLegacyRecordType(recordType.typeKey);
+              return (
+                <article className="record-type-settings-row" key={recordType.id}>
+                  <div className="record-type-settings-icon" aria-hidden="true">
+                    <span className={recordTypeIconClass(recordType.icon)} />
                   </div>
-                  <div className="record-type-field-list">
-                    {recordType.fields.length === 0 ? (
-                      <span>仅备注</span>
-                    ) : (
-                      recordType.fields.map((field) => (
-                        <div className="record-field-settings-row" key={field.id}>
-                          <div className="record-field-settings-main">
-                            <span className="field-summary-chip">
-                              {fieldDescription(field)}
-                              {field.enabled ? "" : " · 已停用"}
-                            </span>
-                            {field.kind === "dictionary" && (
-                              <div className="record-option-settings-list">
-                                {field.options.map((option) => (
-                                  <Button
-                                    aria-label={`${option.enabled ? "停用" : "启用"}选项${option.label}`}
-                                    aria-pressed={option.enabled}
-                                    className={
-                                      option.enabled
-                                        ? "field-option-toggle"
-                                        : "field-option-toggle field-option-toggle-disabled"
-                                    }
-                                    disabled={readOnly || savingIds.has(option.id)}
-                                    key={option.id}
-                                    onClick={() => void toggleOption(recordType, field, option)}
-                                    type="button"
-                                  >
-                                    {option.label}
-                                  </Button>
-                                ))}
-                              </div>
+                  <div className="record-type-settings-main">
+                    <div className="record-type-settings-heading">
+                      <strong>{recordType.name}</strong>
+                      <span
+                        className={
+                          recordType.enabled ? "status-pill" : "status-pill status-pill-muted"
+                        }
+                      >
+                        {readOnly ? "历史只读" : recordType.enabled ? "启用" : "停用"}
+                      </span>
+                    </div>
+                    <div className="record-type-field-list">
+                      {recordType.fields.length === 0 ? (
+                        <span>仅备注</span>
+                      ) : (
+                        recordType.fields.map((field) => (
+                          <div className="record-field-settings-row" key={field.id}>
+                            <div className="record-field-settings-main">
+                              <span className="field-summary-chip">
+                                {fieldDescription(field)}
+                                {field.enabled ? "" : " · 已停用"}
+                              </span>
+                              {field.kind === "dictionary" && (
+                                <div className="record-option-settings-list">
+                                  {field.options.map((option) => (
+                                    <Button
+                                      aria-label={`${option.enabled ? "停用" : "启用"}选项${option.label}`}
+                                      aria-pressed={option.enabled}
+                                      className={
+                                        option.enabled
+                                          ? "field-option-toggle"
+                                          : "field-option-toggle field-option-toggle-disabled"
+                                      }
+                                      disabled={readOnly || savingIds.has(option.id)}
+                                      key={option.id}
+                                      onClick={() => void toggleOption(recordType, field, option)}
+                                      type="button"
+                                    >
+                                      {option.label}
+                                    </Button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            {!readOnly && (
+                              <Button
+                                aria-label={`${field.enabled ? "停用" : "启用"}字段${field.name}`}
+                                className="icon-button compact-icon-button"
+                                disabled={savingIds.has(field.id)}
+                                onClick={() => void toggleField(recordType, field)}
+                                type="button"
+                              >
+                                {field.enabled ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                              </Button>
                             )}
                           </div>
-                          {!readOnly && (
-                            <Button
-                              aria-label={`${field.enabled ? "停用" : "启用"}字段${field.name}`}
-                              className="icon-button compact-icon-button"
-                              disabled={savingIds.has(field.id)}
-                              onClick={() => void toggleField(recordType, field)}
-                              type="button"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className={field.enabled ? "i-lucide-eye-off" : "i-lucide-eye"}
-                              />
-                            </Button>
-                          )}
-                        </div>
-                      ))
-                    )}
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
-                {!readOnly && (
-                  <Button
-                    aria-label={`${recordType.enabled ? "停用" : "启用"}${recordType.name}`}
-                    className="secondary-button compact-button"
-                    disabled={savingIds.has(recordType.id)}
-                    onClick={() => void toggleType(recordType)}
-                    type="button"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={recordType.enabled ? "i-lucide-eye-off" : "i-lucide-eye"}
-                    />
-                    {recordType.enabled ? "停用" : "启用"}
-                  </Button>
-                )}
-              </article>
-            );
-          })}
-        </div>
+                  {!readOnly && (
+                    <Button
+                      aria-label={`${recordType.enabled ? "停用" : "启用"}${recordType.name}`}
+                      className="secondary-button compact-button"
+                      disabled={savingIds.has(recordType.id)}
+                      onClick={() => void toggleType(recordType)}
+                      type="button"
+                    >
+                      {recordType.enabled ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                      {recordType.enabled ? "停用" : "启用"}
+                    </Button>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <section className="settings-card" aria-labelledby="timeline-rule-title">
@@ -364,9 +400,9 @@ export default function SettingsView({
             className="secondary-button"
             disabled={savingIds.has("config")}
             onClick={() => void saveTimelineRule()}
+            startIcon={<SaveIcon />}
             type="button"
           >
-            <span aria-hidden="true" className="i-lucide-save" />
             保存规则
           </Button>
         </div>
