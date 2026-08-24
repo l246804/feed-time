@@ -16,16 +16,7 @@ const session: Session = {
 
 const config: HouseholdConfig = {
   householdId: "household",
-  mlStep: 5,
-  milkDefaultMl: 10,
-  waterDefaultMl: 10,
   groupWindowMinutes: 5,
-  dictionaries: {
-    diaper_amount: [],
-    diaper_shape: [],
-    diaper_color: [],
-    special_event: [],
-  },
 };
 
 const recordTypes: RecordTypeDefinition[] = [
@@ -341,32 +332,6 @@ describe("动态记录设置", () => {
       expect(screen.getByRole("button", { name: "启用字段方式" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "启用选项口服" })).toBeTruthy();
     });
-  });
-
-  it("旧版类型只显示历史只读状态", () => {
-    render(
-      <SettingsView
-        config={config}
-        onAddRecordType={() => undefined}
-        onConfigChange={() => undefined}
-        onRecordTypesChange={() => undefined}
-        recordTypes={[
-          {
-            id: "legacy-feed",
-            typeKey: "feed",
-            name: "旧版喂养",
-            icon: "baby",
-            sortOrder: 10,
-            enabled: false,
-            fields: [],
-          },
-        ]}
-        session={session}
-      />,
-    );
-
-    expect(screen.getByText("历史只读")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "启用旧版喂养" })).toBeNull();
   });
 
   it("通过上移下移立即调整类型顺序并打开编辑入口", async () => {

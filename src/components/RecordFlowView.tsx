@@ -1,5 +1,6 @@
 import AppPage from "./AppPage";
 import RecordEditor from "./RecordEditor";
+import { Box } from "@mui/material";
 import type { Baby, RecordItem, RecordTypeDefinition, Session } from "../types/app";
 
 export default function RecordFlowView({
@@ -18,12 +19,11 @@ export default function RecordFlowView({
   return (
     <AppPage
       backLabel="记录"
-      className="record-flow-page"
       eyebrow={`当前宝宝 · ${baby.name}`}
       onBack={onCancel}
       title="新增记录"
     >
-      <div className="app-page-content record-flow-content">
+      <Box sx={{ maxWidth: 960, mx: "auto", width: "100%" }}>
         <RecordEditor
           babyId={baby.id}
           flow
@@ -32,7 +32,7 @@ export default function RecordFlowView({
           onSaved={onSaved}
           session={session}
         />
-      </div>
+      </Box>
     </AppPage>
   );
 }

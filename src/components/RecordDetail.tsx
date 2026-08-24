@@ -1,4 +1,19 @@
-import { Button } from "@base-ui/react/button";
+import EditIcon from "@mui/icons-material/Edit";
+import ReplayIcon from "@mui/icons-material/Replay";
+import BlockIcon from "@mui/icons-material/Block";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  Chip,
+  Divider,
+  List,
+  ListItemButton,
+  ListItemText,
+  Stack,
+  Typography,
+} from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, fetchRecordVersions, setRecordStatus } from "../api";
 import {
@@ -6,10 +21,10 @@ import {
   recordDefinitionForRecord,
   recordFieldEntries,
   recordSummary,
-  recordTypeIconClass,
   recordTypeName,
 } from "../domain/record-catalog";
 import { formatDateTime, formatTime } from "../domain/timeline";
+import RecordTypeIcon from "./RecordTypeIcon";
 import type {
   RecordItem,
   RecordSnapshot,
@@ -27,8 +42,6 @@ function snapshotAsRecord(record: RecordItem, snapshot: RecordSnapshot): RecordI
     remark: snapshot.remark,
     fieldValues: snapshot.fieldValues,
     recordTypeSnapshot: snapshot.recordTypeSnapshot,
-    occurredAt: snapshot.occurredAt,
-    data: snapshot.data,
   };
 }
 
@@ -41,61 +54,51 @@ function DetailContent({
   snapshot?: RecordSnapshot;
   recordTypes: RecordTypeDefinition[];
 }) {
-  const data = snapshot?.fieldValues ?? record.fieldValues ?? snapshot?.data ?? record.data;
-  const type = snapshot?.type ?? record.type;
-  const occurredAt =
-    snapshot?.recordTime ?? record.recordTime ?? snapshot?.occurredAt ?? record.occurredAt;
-  const definition =
-    snapshot?.recordTypeSnapshot ?? record.recordTypeSnapshot ?? findRecordType(recordTypes, type);
-  const displayedRecord = snapshotAsRecord(record, {
-    id: "",
-    recordId: record.id,
-    version: snapshot?.version ?? record.version,
-    type,
-    recordTime: occurredAt,
-    remark: snapshot?.remark ?? record.remark ?? null,
-    fieldValues: data,
-    recordTypeSnapshot: definition,
-    occurredAt,
-    data,
-  });
+  const displayedRecord = snapshot ? snapshotAsRecord(record, snapshot) : record;
+  const definition = recordDefinitionForRecord(displayedRecord, recordTypes);
   const entries = recordFieldEntries(displayedRecord, recordTypes);
-  const noteValue = snapshot?.remark ?? record.remark ?? data.note;
-  const note = typeof noteValue === "string" && noteValue.trim() ? noteValue : "无";
-
   return (
-    <div className="detail-content">
-      <div className="detail-summary-card">
-        <div className="detail-summary-heading">
-          <span className="record-type-icon" aria-hidden="true">
-            <span className={recordTypeIconClass(definition?.icon)} />
-          </span>
-          <div>
-            <strong>{definition?.name ?? recordTypeName(recordTypes, type)}</strong>
-            <time dateTime={occurredAt}>
-              {formatDateTime(occurredAt)} {formatTime(occurredAt)}
-            </time>
-          </div>
-          {record.status === "voided" && !snapshot && (
-            <span className="status-pill status-pill-voided">作废</span>
-          )}
-        </div>
-        <p className="detail-summary">{recordSummary(displayedRecord, recordTypes)}</p>
-      </div>
-
-      <dl className="detail-fields">
-        {entries.map((entry) => (
-          <div className="detail-field" key={entry.key}>
-            <dt>{entry.label}</dt>
-            <dd>{entry.value}</dd>
-          </div>
-        ))}
-        <div className="detail-field">
-          <dt>备注</dt>
-          <dd>{note}</dd>
-        </div>
-      </dl>
-    </div>
+    <Stack spacing={2}>
+      <Card sx={{ p: 2 }}>
+        <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+          <RecordTypeIcon color="primary" fontSize="large" icon={definition?.icon} />
+          <Box sx={{ flex: 1 }}>
+            <Typography variant="h6">
+              {definition?.name ?? recordTypeName(recordTypes, displayedRecord.type)}
+            </Typography>
+            <Typography
+              color="text.secondary"
+              component="time"
+              dateTime={displayedRecord.recordTime}
+              variant="body2"
+            >
+              {formatDateTime(displayedRecord.recordTime)} {formatTime(displayedRecord.recordTime)}
+            </Typography>
+          </Box>
+          {record.status === "voided" && !snapshot && <Chip color="warning" label="作废" />}
+        </Stack>
+        <Typography sx={{ mt: 2 }} variant="body1">
+          {recordSummary(displayedRecord, recordTypes)}
+        </Typography>
+      </Card>
+      <Card>
+        <List>
+          {entries.map((entry) => (
+            <ListItemText
+              key={entry.key}
+              primary={entry.label}
+              secondary={entry.value}
+              sx={{ px: 2, py: 1 }}
+            />
+          ))}
+          <ListItemText
+            primary="备注"
+            secondary={displayedRecord.remark || "无"}
+            sx={{ px: 2, py: 1 }}
+          />
+        </List>
+      </Card>
+    </Stack>
   );
 }
 
@@ -115,37 +118,42 @@ export default function RecordDetail({
   onUpdated: (record: RecordItem) => void;
 }) {
   const [versions, setVersions] = useState<RecordVersion[]>([]);
-  const [selectedVersion, setSelectedVersion] = useState<number>(
-    record.currentVersion ?? record.version,
-  );
+  const [selectedVersion, setSelectedVersion] = useState(record.currentVersion);
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [versionsError, setVersionsError] = useState("");
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [actionError, setActionError] = useState("");
 
-  async function loadVersions(current: RecordItem): Promise<void> {
+  useEffect(() => {
+    let active = true;
     setLoadingVersions(true);
     setVersionsError("");
-    try {
-      const nextVersions = await fetchRecordVersions(current.id, session.householdId);
-      setVersions(nextVersions);
-      setSelectedVersion(current.currentVersion ?? current.version);
-    } catch (cause) {
-      setVersionsError(cause instanceof ApiError ? cause.message : "版本加载失败");
-    } finally {
-      setLoadingVersions(false);
-    }
-  }
+    void fetchRecordVersions(record.id, session.householdId)
+      .then((next) => {
+        if (active) {
+          setVersions(next);
+          setSelectedVersion(record.currentVersion);
+        }
+      })
+      .catch((cause) => {
+        if (active) setVersionsError(cause instanceof ApiError ? cause.message : "版本加载失败");
+      })
+      .finally(() => {
+        if (active) setLoadingVersions(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [record.id, record.currentVersion, session.householdId]);
 
-  useEffect(() => {
-    void loadVersions(record);
-  }, [record.id, record.version, session.householdId]);
-
-  const selectedSnapshot = useMemo(() => {
-    if (selectedVersion === (record.currentVersion ?? record.version)) return undefined;
-    return versions.find((version) => version.snapshot.version === selectedVersion)?.snapshot;
-  }, [record.version, selectedVersion, versions]);
-  const isCurrent = selectedVersion === (record.currentVersion ?? record.version);
+  const selectedSnapshot = useMemo(
+    () =>
+      selectedVersion === record.currentVersion
+        ? undefined
+        : versions.find((version) => version.snapshot.version === selectedVersion)?.snapshot,
+    [record.currentVersion, selectedVersion, versions],
+  );
+  const isCurrent = selectedVersion === record.currentVersion;
 
   async function changeStatus(): Promise<void> {
     setStatusUpdating(true);
@@ -155,10 +163,10 @@ export default function RecordDetail({
         id: record.id,
         householdId: session.householdId,
         status: record.status === "voided" ? "active" : "voided",
-        expectedVersion: record.currentVersion ?? record.version,
+        expectedVersion: record.currentVersion,
       });
       onUpdated(updated);
-      setSelectedVersion(updated.currentVersion ?? updated.version);
+      setSelectedVersion(updated.currentVersion);
     } catch (cause) {
       setActionError(cause instanceof ApiError ? cause.message : "状态更新失败，请重试");
     } finally {
@@ -166,105 +174,87 @@ export default function RecordDetail({
     }
   }
 
-  const footer = (
-    <div className="detail-actions app-page-actions">
-      {isCurrent && (
-        <Button
-          className="secondary-button"
-          disabled={statusUpdating}
-          onClick={() => void changeStatus()}
-          type="button"
-        >
-          <span
-            aria-hidden="true"
-            className={record.status === "voided" ? "i-lucide-rotate-ccw" : "i-lucide-ban"}
-          />
-          {statusUpdating ? "处理中…" : record.status === "voided" ? "恢复有效" : "作废"}
-        </Button>
-      )}
-      {record.status === "active" && (
-        <Button className="primary-button" onClick={() => onEdit(selectedSnapshot)} type="button">
-          <span aria-hidden="true" className="i-lucide-pencil" />
-          {selectedSnapshot ? "以此版本编辑" : "编辑"}
-        </Button>
-      )}
-    </div>
-  );
-
+  const definition =
+    recordDefinitionForRecord(record, recordTypes) ?? findRecordType(recordTypes, record.type);
   return (
     <AppPage
       backLabel="记录"
-      className="record-detail-page"
-      eyebrow="记录详情"
-      footer={footer}
-      onBack={onBack}
-      title={
-        recordDefinitionForRecord(record, recordTypes)?.name ??
-        recordTypeName(recordTypes, record.type)
-      }
-    >
-      <div className="app-page-content detail-page-content">
-        <DetailContent record={record} recordTypes={recordTypes} snapshot={selectedSnapshot} />
-
-        <section className="version-section" aria-labelledby="version-title">
-          <div className="section-heading">
-            <div>
-              <h2 id="version-title">历史版本</h2>
-              <p>作废状态不会产生新版本。</p>
-            </div>
-            {loadingVersions && <span className="muted-text">加载中…</span>}
-          </div>
-          {versionsError && (
-            <p className="error-message" role="alert">
-              {versionsError}
-            </p>
+      footer={
+        <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
+          {isCurrent && (
+            <Button
+              disabled={statusUpdating}
+              onClick={() => void changeStatus()}
+              startIcon={record.status === "voided" ? <ReplayIcon /> : <BlockIcon />}
+            >
+              {statusUpdating ? "处理中…" : record.status === "voided" ? "恢复有效" : "作废"}
+            </Button>
           )}
-          <div className="version-list">
-            {versions.map((version) => {
-              const versionRecord = snapshotAsRecord(record, version.snapshot);
-              const versionNote =
-                version.snapshot.remark ??
-                (typeof version.snapshot.data.note === "string" && version.snapshot.data.note.trim()
-                  ? version.snapshot.data.note
-                  : "无");
-              return (
-                <Button
-                  className={`version-row ${
-                    selectedVersion === version.snapshot.version ? "version-row-selected" : ""
-                  }`}
-                  key={version.snapshot.version}
-                  onClick={() => setSelectedVersion(version.snapshot.version)}
-                  type="button"
-                >
-                  <span className="version-row-primary">
-                    <span>
-                      <strong>v{version.snapshot.version}</strong>
-                      <small>
-                        {formatDateTime(version.snapshot.recordTime ?? version.snapshot.occurredAt)}{" "}
-                        {formatTime(version.snapshot.recordTime ?? version.snapshot.occurredAt)}
-                      </small>
-                    </span>
-                    <small>{recordSummary(versionRecord, recordTypes)}</small>
-                    <small>备注：{versionNote}</small>
-                  </span>
-                  <span>
-                    <small>{version.changedByNickname ?? "照护者"}</small>
-                    {version.snapshot.version === (record.currentVersion ?? record.version) && (
-                      <em>当前</em>
-                    )}
-                  </span>
-                </Button>
-              );
-            })}
-          </div>
-        </section>
-
+          {record.status === "active" && (
+            <Button
+              onClick={() => onEdit(selectedSnapshot)}
+              startIcon={<EditIcon />}
+              variant="contained"
+            >
+              {selectedSnapshot ? "以此版本编辑" : "编辑"}
+            </Button>
+          )}
+        </Stack>
+      }
+      eyebrow="记录详情"
+      onBack={onBack}
+      title={definition?.name ?? recordTypeName(recordTypes, record.type)}
+    >
+      <Stack spacing={3}>
+        <DetailContent record={record} recordTypes={recordTypes} snapshot={selectedSnapshot} />
+        <Box component="section" aria-labelledby="version-title">
+          <Stack
+            direction="row"
+            sx={{ alignItems: "baseline", justifyContent: "space-between", mb: 1 }}
+          >
+            <Box>
+              <Typography component="h2" id="version-title" variant="h6">
+                历史版本
+              </Typography>
+              <Typography color="text.secondary" variant="body2">
+                作废状态不会产生新版本。
+              </Typography>
+            </Box>
+            {loadingVersions && <Typography color="text.secondary">加载中…</Typography>}
+          </Stack>
+          {versionsError && (
+            <Alert severity="error" role="alert">
+              {versionsError}
+            </Alert>
+          )}
+          <Card>
+            <List disablePadding>
+              {versions.map((version, index) => {
+                const versionRecord = snapshotAsRecord(record, version.snapshot);
+                return (
+                  <Box key={version.snapshot.version}>
+                    {index > 0 && <Divider />}
+                    <ListItemButton
+                      selected={selectedVersion === version.snapshot.version}
+                      onClick={() => setSelectedVersion(version.snapshot.version)}
+                    >
+                      <ListItemText
+                        primary={`v${version.snapshot.version} · ${formatDateTime(version.snapshot.recordTime)} ${formatTime(version.snapshot.recordTime)}`}
+                        secondary={`${recordSummary(versionRecord, recordTypes)} · 备注：${version.snapshot.remark || "无"} · ${version.changedByNickname ?? "照护者"}${version.snapshot.version === record.currentVersion ? " · 当前" : ""}`}
+                      />
+                    </ListItemButton>
+                  </Box>
+                );
+              })}
+            </List>
+          </Card>
+        </Box>
         {actionError && (
-          <p className="error-message detail-error" role="alert">
+          <Alert severity="error" role="alert">
             {actionError}
-          </p>
+          </Alert>
         )}
-      </div>
+      </Stack>
     </AppPage>
   );
 }

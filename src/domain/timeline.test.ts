@@ -2,19 +2,29 @@ import { describe, expect, it } from "vite-plus/test";
 import { groupRecordsByDay } from "./timeline";
 import type { RecordItem } from "../types/app";
 
-function record(id: string, occurredAt: string): RecordItem {
+function record(id: string, recordTime: string): RecordItem {
   return {
     id,
     householdId: "household",
     babyId: "baby",
     caregiverId: "caregiver",
     caregiverNickname: "妈妈",
-    type: "feed",
-    occurredAt,
-    data: { formulaMl: 5 },
+    type: "sleep",
+    recordTime,
+    remark: null,
+    fieldValues: { duration: 5 },
+    recordTypeSnapshot: {
+      id: "sleep",
+      typeKey: "sleep",
+      name: "睡眠",
+      icon: "bedtime",
+      sortOrder: 0,
+      enabled: true,
+      fields: [],
+    },
     status: "active",
-    version: 1,
-    updatedAt: occurredAt,
+    currentVersion: 1,
+    updatedAt: recordTime,
   };
 }
 

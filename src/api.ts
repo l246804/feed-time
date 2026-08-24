@@ -333,12 +333,7 @@ export async function deleteRecordFieldOption(
 
 export async function updateConfig(
   householdId: string,
-  input: {
-    mlStep?: number;
-    milkDefaultMl?: number;
-    waterDefaultMl?: number;
-    groupWindowMinutes?: number;
-  },
+  input: { groupWindowMinutes?: number },
 ): Promise<HouseholdConfig> {
   const data = await sendJson<{ config: HouseholdConfig }>(
     "/api/config",
@@ -403,35 +398,6 @@ export async function setRecordStatus(input: {
 }): Promise<RecordItem> {
   const data = await sendJson<{ record: RecordItem }>(`/api/records/${input.id}/void`, input);
   return data.record;
-}
-
-export async function addDictionaryItem(
-  householdId: string,
-  input: { kind: string; label: string; itemKey?: string; sortOrder?: number },
-): Promise<HouseholdConfig> {
-  await sendJson("/api/dictionary", { householdId, ...input });
-  return fetchConfig(householdId);
-}
-
-export async function updateDictionaryItem(
-  householdId: string,
-  id: string,
-  input: Record<string, unknown>,
-): Promise<HouseholdConfig> {
-  await sendJson(`/api/dictionary/${id}`, { householdId, ...input }, "PATCH");
-  return fetchConfig(householdId);
-}
-
-export async function deleteDictionaryItem(
-  householdId: string,
-  id: string,
-): Promise<HouseholdConfig> {
-  await sendJson(
-    `/api/dictionary/${id}?householdId=${encodeURIComponent(householdId)}`,
-    undefined,
-    "DELETE",
-  );
-  return fetchConfig(householdId);
 }
 
 export function saveSession(session: Session): void {

@@ -14,11 +14,9 @@ export default defineHandler(async (event) => {
       babyId: requireText(body.babyId, "babyId"),
       caregiverId: session.caregiverId,
       type: validateRecordType(body.type),
-      recordTime: typeof body.recordTime === "string" ? body.recordTime : undefined,
+      recordTime: requireText(body.recordTime, "记录时间"),
       remark: body.remark,
-      fieldValues: body.fieldValues,
-      occurredAt: typeof body.occurredAt === "string" ? body.occurredAt : undefined,
-      data: body.data,
+      fieldValues: asBody(body.fieldValues),
     }),
   };
 });

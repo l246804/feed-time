@@ -1,4 +1,5 @@
-import { Button } from "@base-ui/react/button";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import { Box, Button, Divider, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
 export default function AppPage({
@@ -9,7 +10,7 @@ export default function AppPage({
   headerAction,
   footer,
   children,
-  className = "",
+  className,
 }: {
   title: string;
   eyebrow?: string;
@@ -21,35 +22,45 @@ export default function AppPage({
   className?: string;
 }) {
   return (
-    <main
+    <Box
       aria-label={title}
-      className={`app-page ${footer ? "app-page-with-footer" : ""} ${className}`}
+      className={className}
+      component="main"
+      sx={{ display: "flex", flexDirection: "column", height: "100dvh", overflow: "hidden" }}
     >
-      <header className="app-page-header">
-        <div className="app-page-header-side">
-          {onBack && (
-            <Button className="app-page-back" onClick={onBack} type="button">
-              <span aria-hidden="true" className="i-lucide-chevron-left" />
-              {backLabel}
-            </Button>
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center", minHeight: 64, px: 2 }}>
+        <Box sx={{ flex: 1 }}>
+          {eyebrow && (
+            <Typography color="text.secondary" component="div" variant="overline">
+              {eyebrow}
+            </Typography>
           )}
-        </div>
-        <div className="app-page-title">
-          {eyebrow && <span>{eyebrow}</span>}
-          <strong>{title}</strong>
-        </div>
-        <div className="app-page-header-side app-page-header-action">{headerAction}</div>
-      </header>
-      <div
+          <Typography component="h1" variant="h6">
+            {title}
+          </Typography>
+        </Box>
+        {onBack && (
+          <Button aria-label={backLabel} onClick={onBack} startIcon={<ArrowBackIcon />}>
+            {backLabel}
+          </Button>
+        )}
+        {headerAction}
+      </Stack>
+      <Divider />
+      <Box
         aria-label={`${title}内容`}
-        className="app-page-scroll"
         data-page-scroll
         role="region"
         tabIndex={0}
+        sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: { xs: 2, sm: 3 }, py: 3 }}
       >
-        {children}
-      </div>
-      {footer && <footer className="app-page-footer">{footer}</footer>}
-    </main>
+        <Box sx={{ maxWidth: 960, mx: "auto", width: "100%" }}>{children}</Box>
+      </Box>
+      {footer && (
+        <Box sx={{ borderTop: 1, borderColor: "divider", p: 2 }}>
+          <Box sx={{ maxWidth: 960, mx: "auto", width: "100%" }}>{footer}</Box>
+        </Box>
+      )}
+    </Box>
   );
 }

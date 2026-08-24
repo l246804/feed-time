@@ -1,5 +1,7 @@
 # React 与 Vite+ 的官方集成和依赖基线
 
+> 项目当前实现已改用 Material UI v9；本文早期关于 Base UI/UnoCSS 的依赖描述仅保留为迁移研究，不代表当前依赖。
+
 > 研究问题：研究 React 与 Vite+ 的官方集成和依赖基线。
 >
 > 截止时间：2026-08-21（Asia/Shanghai）。
@@ -11,11 +13,11 @@
 1. React 的官方 Vite 集成点是 `@vitejs/plugin-react`。Vite+ 沿用标准 Vite 配置和插件 API，没有另一套 React 适配器；在 Vite+ 配置中把 `defineConfig` 从 `vite` 改为 `vite-plus`，保留 `plugins: [react()]` 即可。这是根据 Vite+“使用标准 Vite 配置”、Vite 官方 React 插件说明及 Vite+ 明确支持 React 框架生态得出的集成结论。[Vite+ 配置](https://viteplus.dev/config/)、[Vite 官方插件列表](https://vite.dev/plugins/)、[Vite+ Why Vite+](https://viteplus.dev/guide/why)
 2. Vite+ 的单一配置入口是 `vite.config.ts`：标准的 `plugins`、`server`、`build`、`preview` 保持在顶层，Vite+ 的 `lint`、`fmt`、`check`、`test`、`staged` 等能力也放在同一文件。`vp dev`、`vp build`、`vp preview` 使用 Vite 配置，`vp test` 使用其中的 `test` 块。[Vite+ 配置参考](https://viteplus.dev/config/)、[Vite+ Build Config](https://viteplus.dev/config/build)、[Vite+ Test Config](https://viteplus.dev/config/test)
 3. 对普通 Node 模式测试，Vite+ `0.2.9` 已提供 Vitest；迁移后应把测试导入改为 `vite-plus/test`，并按 Vite+ 当前捆绑版本锁定 `vitest` override，避免出现两份 Vitest 内部状态。浏览器模式的 Playwright/WebdriverIO provider 仍是按需依赖。[Vite+ Migration Rules](https://viteplus.dev/guide/migrate-rules)、[Vite+ Migrate](https://viteplus.dev/guide/migrate)
-4. 本仓库已完成 React 重构：React 依赖、`@vitejs/plugin-react`、Base UI、UnoCSS 和对应测试已接入；本文件保留官方版本基线和升级注意事项。
+4. 本仓库已完成 React 重构：React 依赖、`@vitejs/plugin-react`、Material UI v9 和对应测试已接入；本文件保留 Vite+ 官方版本基线和升级注意事项。
 
 ## 仓库现状
 
-- [package.json](../../package.json) 当前运行时依赖包含 React、React DOM、Base UI、Nitro 和 H3；开发依赖包含 React Vite 插件、UnoCSS、DOM 测试环境和 Vite+ 工具链。
+- [package.json](../../package.json) 当前运行时依赖包含 React、React DOM、Material UI、Nitro 和 H3；开发依赖包含 React Vite 插件、DOM 测试环境和 Vite+ 工具链。
 - [vite.config.ts](../../vite.config.ts) 已从 `vite-plus` 导入 `defineConfig`，同时使用标准 Vite 插件和 Vite+ 的 `test`、`lint`、`fmt`、`staged` 配置。
 - [pnpm-workspace.yaml](../../pnpm-workspace.yaml) 将 `vite` catalog 指向 `npm:@voidzero-dev/vite-plus-core@0.2.9`，并将 `vite` override 指向该 catalog；[package.json](../../package.json) 通过 `devEngines.packageManager` 声明 pnpm `11.22.0`。
 - 本地只读命令 `vp toolchain --json` 报告：`vite-plus 0.2.9`、Vite `8.2.1`、Rolldown `1.2.3`、Vitest `4.1.10`、Oxfmt `0.62.0`、Oxlint `1.77.0`、tsdown `0.22.14`。Vite+ `0.2.9` 的官方 package metadata 也声明了 Vite/Rolldown/tsdown 的捆绑版本；[Vite+ CLI package.json](https://raw.githubusercontent.com/voidzero-dev/vite-plus/v0.2.9/packages/cli/package.json)、[Vite+ core package.json](https://raw.githubusercontent.com/voidzero-dev/vite-plus/v0.2.9/packages/core/package.json)
@@ -83,7 +85,7 @@ Vite+ 推荐把测试配置放在 `vite.config.ts` 的 `test` 块，不推荐再
 
 - 当前已存在的 `vite-plus` 和 `vite` alias 与官方 Vite+ 方向一致；不应在本票据中改写它们。
 - 当前 `vitest` 仍作为直接开发依赖保留，用于满足 Vite+ 测试运行时的 peer/工具链解析；仓库测试统一从 `vite-plus/test` 导入，后续升级时继续检查是否可以安全收敛。[Vite+ Migration Rules](https://viteplus.dev/guide/migrate-rules)
-- Vue 运行时、Vue Router、Varlet、ECharts 及 Vue 插件已从运行链清理；当前客户端只保留 React、Base UI、UnoCSS 和必要的 Vite+ 依赖。
+- Vue 运行时、Vue Router、Varlet、ECharts 及 Vue 插件已从运行链清理；当前客户端只保留 React、Material UI 和必要的 Vite+ 依赖。
 
 ## 运行时要求
 

@@ -22,7 +22,7 @@ export default defineHandler(async (event) => {
       from: parseRecordQueryTime(query.from, "开始时间"),
       to: parseRecordQueryTime(query.to, "结束时间"),
       type,
-      includeVoided: includeVoidedValue(query.includeVoided ?? query.showVoided),
+      includeVoided: includeVoidedValue(query.includeVoided),
     }),
   };
 });

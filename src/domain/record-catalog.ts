@@ -1,27 +1,5 @@
 import type { RecordFieldDefinition, RecordItem, RecordTypeDefinition } from "../types/app";
 
-const iconClasses: Record<string, string> = {
-  baby: "i-lucide-baby",
-  heart: "i-lucide-heart",
-  milk: "i-lucide-milk",
-  "glass-water": "i-lucide-glass-water",
-  package: "i-lucide-package",
-  thermometer: "i-lucide-thermometer",
-  pill: "i-lucide-pill",
-  sparkles: "i-lucide-sparkles",
-  "notebook-pen": "i-lucide-notebook-pen",
-};
-
-const readOnlyLegacyTypeKeys = new Set(["feed", "special_event"]);
-
-export function isReadOnlyLegacyRecordType(typeKey: string): boolean {
-  return readOnlyLegacyTypeKeys.has(typeKey);
-}
-
-export function recordTypeIconClass(icon: string | undefined): string {
-  return iconClasses[icon ?? ""] ?? iconClasses["notebook-pen"];
-}
-
 export function findRecordType(
   recordTypes: RecordTypeDefinition[],
   typeKey: string,
@@ -51,14 +29,14 @@ function formatFieldValue(field: RecordFieldDefinition, value: string | number):
 }
 
 export function recordFieldEntries(
-  record: Pick<RecordItem, "type" | "data" | "fieldValues" | "recordTypeSnapshot">,
+  record: Pick<RecordItem, "type" | "fieldValues" | "recordTypeSnapshot">,
   recordTypes: RecordTypeDefinition[],
 ): Array<{ key: string; label: string; value: string }> {
-  const values = record.fieldValues ?? record.data;
+  const values = record.fieldValues;
   const definition = recordDefinitionForRecord(record, recordTypes);
   if (!definition) {
     return Object.entries(values)
-      .filter(([key, value]) => key !== "note" && key !== "remark" && value !== "")
+      .filter(([, value]) => value !== "")
       .map(([key, value]) => ({ key, label: key, value: String(value) }));
   }
   const fields = [...definition.fields].sort(
@@ -72,7 +50,7 @@ export function recordFieldEntries(
 }
 
 export function recordSummary(
-  record: Pick<RecordItem, "type" | "data" | "fieldValues" | "recordTypeSnapshot">,
+  record: Pick<RecordItem, "type" | "fieldValues" | "recordTypeSnapshot">,
   recordTypes: RecordTypeDefinition[],
 ): string {
   const entries = recordFieldEntries(record, recordTypes);

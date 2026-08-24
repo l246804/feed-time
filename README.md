@@ -4,10 +4,10 @@
 
 ## 技术栈
 
-- 前端：React 19 + TypeScript + Material UI v9 应用外壳；尚未迁移的页面暂时继续使用 Base UI 与 UnoCSS
-- 图标与日期时间：Material Icons + MUI X Community 日期时间选择器；旧页面图标暂时继续使用 Iconify Lucide
+- 前端：React 19 + TypeScript + Material UI v9，界面与表单统一使用 MUI 组件
+- 图标与日期时间：Material Icons 与原生 `datetime-local` 控件
 - 后端：Nitro v3 + H3，服务端代码统一位于根目录 `server/`
-- 数据：Nitro Database + SQLite；版本化迁移会保留旧版记录、修订版本和状态
+- 数据：Nitro Database + SQLite；启动时重建为空的规范表结构，记录保存类型定义快照并通过修订表记录历史版本
 - 构建与测试：Vite+ (`vp`)、Oxlint/Oxfmt、Vitest、Testing Library
 
 ## 开发

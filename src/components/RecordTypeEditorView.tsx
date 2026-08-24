@@ -5,8 +5,11 @@ import CheckIcon from "@mui/icons-material/Check";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import {
   Alert,
+  Box,
   Button,
   Checkbox,
+  Card,
+  CardContent,
   Dialog,
   DialogActions,
   DialogContent,
@@ -270,7 +273,6 @@ export default function RecordTypeEditorView({
   return (
     <AppPage
       backLabel="设置"
-      className="record-type-editor-page"
       eyebrow="家庭记录配置"
       footer={
         <Stack sx={{ display: "flex", flexDirection: "row", gap: 1, justifyContent: "flex-end" }}>
@@ -292,309 +294,344 @@ export default function RecordTypeEditorView({
       onBack={onBack}
       title={title}
     >
-      <div className="app-page-content type-editor-content">
-        <section className="settings-card type-basics-card" aria-labelledby="type-basics-title">
-          <div className="section-heading">
-            <div>
-              <h2 id="type-basics-title">基本信息</h2>
-              <p>名称和 Material 图标会显示在新增页、时间线和详情中。</p>
-            </div>
-          </div>
-          <Stack spacing={2}>
-            <TextField
-              autoFocus
-              fullWidth
-              label="类型名称"
-              onChange={(event) => setName(event.target.value)}
-              placeholder="例如：用药、睡眠、辅食"
-              required
-              slotProps={{ htmlInput: { maxLength: 40 } }}
-              value={name}
-            />
-            <FormControl fullWidth>
-              <InputLabel id="record-type-icon-label">Material 图标</InputLabel>
-              <Select
-                label="Material 图标"
-                labelId="record-type-icon-label"
-                onChange={(event) => setIcon(event.target.value)}
-                renderValue={(value) => {
-                  const selected = RECORD_TYPE_ICON_OPTIONS.find(
-                    (option) => option.value === value,
-                  );
-                  return (
-                    <Stack
-                      sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1 }}
-                    >
-                      <RecordTypeIcon icon={String(value)} fontSize="small" />
-                      <span>{selected?.label ?? "Material 图标"}</span>
-                    </Stack>
-                  );
-                }}
-                value={icon}
-              >
-                {RECORD_TYPE_ICON_OPTIONS.map((option) => (
-                  <MenuItem key={option.value} value={option.value}>
-                    <Stack
-                      sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1 }}
-                    >
-                      <RecordTypeIcon icon={option.value} fontSize="small" />
-                      <span>{option.label}</span>
-                    </Stack>
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Stack>
-        </section>
-
-        <section className="settings-card" aria-labelledby="type-fields-title">
-          <div className="section-heading">
-            <div>
-              <h2 id="type-fields-title">需要填写的数据</h2>
-              <p>备注会自动加入每条记录，这里只添加额外字段。</p>
-            </div>
-            <Button
-              aria-label="添加字段"
-              onClick={() =>
-                editing
-                  ? setFieldDialog({})
-                  : setFields((current) => [...current, newDraftField(current.length)])
-              }
-              startIcon={<AddIcon />}
-              type="button"
-              variant="outlined"
-            >
-              添加字段
-            </Button>
-          </div>
-
-          {editing ? (
-            <Stack spacing={1}>
-              {recordType.fields.length === 0 ? (
-                <Typography color="text.secondary">当前类型只记录备注。</Typography>
-              ) : (
-                recordType.fields.map((field, index) => (
-                  <Stack
-                    direction="row"
-                    key={field.id}
-                    spacing={1}
-                    sx={{ alignItems: "center", justifyContent: "space-between" }}
-                  >
-                    <Typography color="text.secondary">
-                      {index + 1}. {field.name} ·{" "}
-                      {fieldKindOptions.find((item) => item.value === field.kind)?.label}
-                      {field.required ? " · 必填" : ""}
-                      {field.defaultValue === undefined ? "" : ` · 默认 ${field.defaultValue}`}
-                    </Typography>
-                    <Stack direction="row" spacing={0.25}>
-                      <Button
-                        aria-label={`编辑字段${field.name}`}
-                        onClick={() => setFieldDialog({ field })}
-                        size="small"
-                      >
-                        编辑
-                      </Button>
-                      <Button
-                        aria-label={`上移字段${field.name}`}
-                        disabled={index === 0 || saving}
-                        onClick={() => void moveExistingField(field, "up")}
-                        size="small"
-                        startIcon={<ArrowUpwardIcon />}
-                      >
-                        上移
-                      </Button>
-                      <Button
-                        aria-label={`下移字段${field.name}`}
-                        disabled={index === recordType.fields.length - 1 || saving}
-                        onClick={() => void moveExistingField(field, "down")}
-                        size="small"
-                        startIcon={<ArrowDownwardIcon />}
-                      >
-                        下移
-                      </Button>
-                      <Button
-                        aria-label={`删除字段${field.name}`}
-                        color="error"
-                        disabled={saving}
-                        onClick={() => setPendingFieldDelete(field)}
-                        size="small"
-                      >
-                        删除
-                      </Button>
-                    </Stack>
-                  </Stack>
-                ))
-              )}
+      <Stack spacing={3}>
+        <Card component="section" aria-labelledby="type-basics-title">
+          <CardContent>
+            <Stack spacing={1} sx={{ mb: 2 }}>
+              <Typography component="h2" id="type-basics-title" variant="h6">
+                基本信息
+              </Typography>
+              <Typography color="text.secondary">
+                名称和 Material 图标会显示在新增页、时间线和详情中。
+              </Typography>
             </Stack>
-          ) : fields.length === 0 ? (
-            <div className="empty-state compact-empty-state">
-              <strong>只记录备注也可以</strong>
-              <span>需要数值、文本或字典时再添加字段。</span>
-            </div>
-          ) : (
             <Stack spacing={2}>
-              {fields.map((field, index) => (
-                <article className="type-field-card" key={field.id}>
-                  <div className="type-field-heading">
-                    <strong>字段 {index + 1}</strong>
-                    <Stack direction="row" spacing={0.25}>
-                      <Button
-                        aria-label={`上移字段 ${index + 1}`}
-                        disabled={index === 0}
-                        onClick={() =>
-                          setFields((current) => {
-                            const next = [...current];
-                            [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                            return next;
-                          })
-                        }
-                        size="small"
-                        startIcon={<ArrowUpwardIcon />}
-                        type="button"
+              <TextField
+                autoFocus
+                fullWidth
+                label="类型名称"
+                onChange={(event) => setName(event.target.value)}
+                placeholder="例如：用药、睡眠、辅食"
+                required
+                slotProps={{ htmlInput: { maxLength: 40 } }}
+                value={name}
+              />
+              <FormControl fullWidth>
+                <InputLabel id="record-type-icon-label">Material 图标</InputLabel>
+                <Select
+                  label="Material 图标"
+                  labelId="record-type-icon-label"
+                  onChange={(event) => setIcon(event.target.value)}
+                  renderValue={(value) => {
+                    const selected = RECORD_TYPE_ICON_OPTIONS.find(
+                      (option) => option.value === value,
+                    );
+                    return (
+                      <Stack
+                        sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1 }}
                       >
-                        上移
-                      </Button>
-                      <Button
-                        aria-label={`下移字段 ${index + 1}`}
-                        disabled={index === fields.length - 1}
-                        onClick={() =>
-                          setFields((current) => {
-                            const next = [...current];
-                            [next[index], next[index + 1]] = [next[index + 1], next[index]];
-                            return next;
-                          })
-                        }
-                        size="small"
-                        startIcon={<ArrowDownwardIcon />}
-                        type="button"
+                        <RecordTypeIcon icon={String(value)} fontSize="small" />
+                        <span>{selected?.label ?? "Material 图标"}</span>
+                      </Stack>
+                    );
+                  }}
+                  value={icon}
+                >
+                  {RECORD_TYPE_ICON_OPTIONS.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      <Stack
+                        sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1 }}
                       >
-                        下移
-                      </Button>
-                      <Button
-                        aria-label={`移除字段 ${index + 1}`}
-                        color="error"
-                        onClick={() =>
-                          setFields((current) => current.filter((item) => item.id !== field.id))
-                        }
-                        size="small"
-                        startIcon={<DeleteOutlineIcon />}
-                        type="button"
-                      >
-                        移除
-                      </Button>
-                    </Stack>
-                  </div>
-                  <div className="form-grid">
-                    <TextField
-                      fullWidth
-                      label={`字段名称 ${index + 1}`}
-                      onChange={(event) => updateField(field.id, { name: event.target.value })}
-                      placeholder="例如：剂量"
-                      required
-                      value={field.name}
-                    />
-                    <FormControl fullWidth>
-                      <InputLabel id={`${field.id}-kind-label`}>字段类型 {index + 1}</InputLabel>
-                      <Select
-                        label={`字段类型 ${index + 1}`}
-                        labelId={`${field.id}-kind-label`}
-                        onChange={(event) => handleKindChange(field.id, event)}
-                        value={field.kind}
-                      >
-                        {fieldKindOptions.map((option) => (
-                          <MenuItem key={option.value} value={option.value}>
-                            {option.label}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                  </div>
-
-                  {field.kind === "number" && (
-                    <div className="form-grid">
-                      <TextField
-                        fullWidth
-                        label="单位（可选）"
-                        onChange={(event) => updateField(field.id, { unit: event.target.value })}
-                        placeholder="ml、分钟、°C"
-                        value={field.unit}
-                      />
-                      <TextField
-                        fullWidth
-                        label="每次增减"
-                        onChange={(event) =>
-                          updateField(field.id, { step: Number(event.target.value) || 1 })
-                        }
-                        type="number"
-                        slotProps={{ htmlInput: { min: 0.01, step: "any" } }}
-                        value={field.step}
-                      />
-                    </div>
-                  )}
-
-                  {field.kind !== "dictionary" && (
-                    <TextField
-                      fullWidth
-                      label="默认值（可选）"
-                      onChange={(event) =>
-                        updateField(field.id, { defaultValue: event.target.value })
-                      }
-                      type={field.kind === "number" ? "number" : "text"}
-                      value={field.defaultValue}
-                    />
-                  )}
-
-                  {field.kind === "dictionary" && (
-                    <Stack spacing={1}>
-                      <TextField
-                        fullWidth
-                        label={`字典选项 ${index + 1}`}
-                        minRows={3}
-                        multiline
-                        onChange={(event) =>
-                          updateField(field.id, { optionsText: event.target.value })
-                        }
-                        placeholder="每行一个选项，例如：\n口服\n外用"
-                        value={field.optionsText}
-                      />
-                      <TextField
-                        fullWidth
-                        label="默认选项（可选）"
-                        onChange={(event) =>
-                          updateField(field.id, { defaultValue: event.target.value })
-                        }
-                        select
-                        value={field.defaultValue}
-                      >
-                        <MenuItem value="">无默认值</MenuItem>
-                        {dictionaryOptions(field.optionsText).map((option) => (
-                          <MenuItem key={option} value={option}>
-                            {option}
-                          </MenuItem>
-                        ))}
-                      </TextField>
-                    </Stack>
-                  )}
-
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={field.required}
-                        onChange={(event) =>
-                          updateField(field.id, { required: event.target.checked })
-                        }
-                      />
-                    }
-                    label="此字段必填"
-                  />
-                </article>
-              ))}
+                        <RecordTypeIcon icon={option.value} fontSize="small" />
+                        <span>{option.label}</span>
+                      </Stack>
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
             </Stack>
-          )}
-        </section>
+          </CardContent>
+        </Card>
+
+        <Card component="section" aria-labelledby="type-fields-title">
+          <CardContent>
+            <Stack
+              direction="row"
+              sx={{ alignItems: "center", justifyContent: "space-between", mb: 2 }}
+            >
+              <Box>
+                <Typography component="h2" id="type-fields-title" variant="h6">
+                  需要填写的数据
+                </Typography>
+                <Typography color="text.secondary">
+                  备注会自动加入每条记录，这里只添加额外字段。
+                </Typography>
+              </Box>
+              <Button
+                aria-label="添加字段"
+                onClick={() =>
+                  editing
+                    ? setFieldDialog({})
+                    : setFields((current) => [...current, newDraftField(current.length)])
+                }
+                startIcon={<AddIcon />}
+                type="button"
+                variant="outlined"
+              >
+                添加字段
+              </Button>
+            </Stack>
+
+            {editing ? (
+              <Stack spacing={1}>
+                {recordType.fields.length === 0 ? (
+                  <Typography color="text.secondary">当前类型只记录备注。</Typography>
+                ) : (
+                  recordType.fields.map((field, index) => (
+                    <Stack
+                      direction="row"
+                      key={field.id}
+                      spacing={1}
+                      sx={{ alignItems: "center", justifyContent: "space-between" }}
+                    >
+                      <Typography color="text.secondary">
+                        {index + 1}. {field.name} ·{" "}
+                        {fieldKindOptions.find((item) => item.value === field.kind)?.label}
+                        {field.required ? " · 必填" : ""}
+                        {field.defaultValue === undefined ? "" : ` · 默认 ${field.defaultValue}`}
+                      </Typography>
+                      <Stack direction="row" spacing={0.25}>
+                        <Button
+                          aria-label={`编辑字段${field.name}`}
+                          onClick={() => setFieldDialog({ field })}
+                          size="small"
+                        >
+                          编辑
+                        </Button>
+                        <Button
+                          aria-label={`上移字段${field.name}`}
+                          disabled={index === 0 || saving}
+                          onClick={() => void moveExistingField(field, "up")}
+                          size="small"
+                          startIcon={<ArrowUpwardIcon />}
+                        >
+                          上移
+                        </Button>
+                        <Button
+                          aria-label={`下移字段${field.name}`}
+                          disabled={index === recordType.fields.length - 1 || saving}
+                          onClick={() => void moveExistingField(field, "down")}
+                          size="small"
+                          startIcon={<ArrowDownwardIcon />}
+                        >
+                          下移
+                        </Button>
+                        <Button
+                          aria-label={`删除字段${field.name}`}
+                          color="error"
+                          disabled={saving}
+                          onClick={() => setPendingFieldDelete(field)}
+                          size="small"
+                        >
+                          删除
+                        </Button>
+                      </Stack>
+                    </Stack>
+                  ))
+                )}
+              </Stack>
+            ) : fields.length === 0 ? (
+              <Stack spacing={1} sx={{ py: 2 }}>
+                <Typography sx={{ fontWeight: 600 }}>只记录备注也可以</Typography>
+                <Typography color="text.secondary">需要数值、文本或字典时再添加字段。</Typography>
+              </Stack>
+            ) : (
+              <Stack spacing={2}>
+                {fields.map((field, index) => (
+                  <Card key={field.id} variant="outlined">
+                    <CardContent>
+                      <Stack
+                        direction="row"
+                        sx={{ alignItems: "center", justifyContent: "space-between" }}
+                      >
+                        <Typography sx={{ fontWeight: 600 }}>字段 {index + 1}</Typography>
+                        <Stack direction="row" spacing={0.25}>
+                          <Button
+                            aria-label={`上移字段 ${index + 1}`}
+                            disabled={index === 0}
+                            onClick={() =>
+                              setFields((current) => {
+                                const next = [...current];
+                                [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                                return next;
+                              })
+                            }
+                            size="small"
+                            startIcon={<ArrowUpwardIcon />}
+                            type="button"
+                          >
+                            上移
+                          </Button>
+                          <Button
+                            aria-label={`下移字段 ${index + 1}`}
+                            disabled={index === fields.length - 1}
+                            onClick={() =>
+                              setFields((current) => {
+                                const next = [...current];
+                                [next[index], next[index + 1]] = [next[index + 1], next[index]];
+                                return next;
+                              })
+                            }
+                            size="small"
+                            startIcon={<ArrowDownwardIcon />}
+                            type="button"
+                          >
+                            下移
+                          </Button>
+                          <Button
+                            aria-label={`移除字段 ${index + 1}`}
+                            color="error"
+                            onClick={() =>
+                              setFields((current) => current.filter((item) => item.id !== field.id))
+                            }
+                            size="small"
+                            startIcon={<DeleteOutlineIcon />}
+                            type="button"
+                          >
+                            移除
+                          </Button>
+                        </Stack>
+                      </Stack>
+                      <Box
+                        sx={{
+                          display: "grid",
+                          gap: 2,
+                          gridTemplateColumns: { sm: "repeat(2, 1fr)" },
+                          mt: 2,
+                        }}
+                      >
+                        <TextField
+                          fullWidth
+                          label={`字段名称 ${index + 1}`}
+                          onChange={(event) => updateField(field.id, { name: event.target.value })}
+                          placeholder="例如：剂量"
+                          required
+                          value={field.name}
+                        />
+                        <FormControl fullWidth>
+                          <InputLabel id={`${field.id}-kind-label`}>
+                            字段类型 {index + 1}
+                          </InputLabel>
+                          <Select
+                            label={`字段类型 ${index + 1}`}
+                            labelId={`${field.id}-kind-label`}
+                            onChange={(event) => handleKindChange(field.id, event)}
+                            value={field.kind}
+                          >
+                            {fieldKindOptions.map((option) => (
+                              <MenuItem key={option.value} value={option.value}>
+                                {option.label}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+                      </Box>
+
+                      {field.kind === "number" && (
+                        <Box
+                          sx={{
+                            display: "grid",
+                            gap: 2,
+                            gridTemplateColumns: { sm: "repeat(2, 1fr)" },
+                          }}
+                        >
+                          <TextField
+                            fullWidth
+                            label="单位（可选）"
+                            onChange={(event) =>
+                              updateField(field.id, { unit: event.target.value })
+                            }
+                            placeholder="ml、分钟、°C"
+                            value={field.unit}
+                          />
+                          <TextField
+                            fullWidth
+                            label="每次增减"
+                            onChange={(event) =>
+                              updateField(field.id, { step: Number(event.target.value) || 1 })
+                            }
+                            type="number"
+                            slotProps={{ htmlInput: { min: 0.01, step: "any" } }}
+                            value={field.step}
+                          />
+                        </Box>
+                      )}
+
+                      {field.kind !== "dictionary" && (
+                        <TextField
+                          fullWidth
+                          label="默认值（可选）"
+                          onChange={(event) =>
+                            updateField(field.id, { defaultValue: event.target.value })
+                          }
+                          type={field.kind === "number" ? "number" : "text"}
+                          value={field.defaultValue}
+                        />
+                      )}
+
+                      {field.kind === "dictionary" && (
+                        <Stack spacing={1}>
+                          <TextField
+                            fullWidth
+                            label={`字典选项 ${index + 1}`}
+                            minRows={3}
+                            multiline
+                            onChange={(event) =>
+                              updateField(field.id, { optionsText: event.target.value })
+                            }
+                            placeholder="每行一个选项，例如：\n口服\n外用"
+                            value={field.optionsText}
+                          />
+                          <TextField
+                            fullWidth
+                            label="默认选项（可选）"
+                            onChange={(event) =>
+                              updateField(field.id, { defaultValue: event.target.value })
+                            }
+                            select
+                            value={field.defaultValue}
+                          >
+                            <MenuItem value="">无默认值</MenuItem>
+                            {dictionaryOptions(field.optionsText).map((option) => (
+                              <MenuItem key={option} value={option}>
+                                {option}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                        </Stack>
+                      )}
+
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={field.required}
+                            onChange={(event) =>
+                              updateField(field.id, { required: event.target.checked })
+                            }
+                          />
+                        }
+                        label="此字段必填"
+                      />
+                    </CardContent>
+                  </Card>
+                ))}
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
 
         {error && <Alert severity="error">{error}</Alert>}
-      </div>
+      </Stack>
       <RecordFieldEditorDialog
         field={fieldDialog?.field}
         onClose={() => setFieldDialog(null)}

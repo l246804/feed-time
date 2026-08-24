@@ -1,4 +1,6 @@
-# React headless component library selection
+# React headless component library selection（已被 MUI 方案取代）
+
+> 本文记录早期 headless 组件库选型，当前实现统一使用 Material UI v9，以下结论不再约束生产代码。
 
 **Wayfinder ticket:** 13 — 研究：React 无头组件库的选择
 **Research snapshot:** 2026-08-21
@@ -6,7 +8,7 @@
 
 ## Decision
 
-Choose and use **Base UI (`@base-ui/react`)** for the React implementation. The repository has validated the selected versions with the Vite+ build, Nitro integration, and DOM tests.
+The historical recommendation was **Base UI (`@base-ui/react`)**. It is no longer installed; the current implementation uses Material UI v9.
 
 Base UI is the best overall fit for this project's criteria because its official documentation explicitly covers **Vite**, React 17+, WAI-ARIA behavior, touch-specific interaction, iOS/mobile keyboard concerns, controlled state, unstyled rendering, and TypeScript. Its package is also tree-shakable and currently exposes a relatively small direct runtime dependency set. The strongest alternative is React Aria Components when adaptive interaction and internationalized accessibility are weighted above dependency footprint; Radix is the strongest mature low-level alternative.
 

@@ -298,7 +298,7 @@ describe("记录编辑器", () => {
     expect(window.location.search).not.toContain("step=details");
   });
 
-  it("停用字段在历史记录编辑时保持只读", () => {
+  it("历史记录编辑使用自身快照，不受当前类型停用状态影响", () => {
     const disabledTypes: RecordTypeDefinition[] = [
       {
         ...recordTypes[0],
@@ -312,10 +312,12 @@ describe("记录编辑器", () => {
       caregiverId: "caregiver",
       caregiverNickname: "妈妈",
       type: "formula",
-      occurredAt: "2026-08-23T08:00:00.000Z",
-      data: { amountMl: 60, note: "历史记录" },
+      recordTime: "2026-08-23T08:00:00.000Z",
+      remark: "历史记录",
+      fieldValues: { amountMl: 60 },
+      recordTypeSnapshot: recordTypes[0],
       status: "active",
-      version: 1,
+      currentVersion: 1,
       updatedAt: "2026-08-23T08:00:00.000Z",
     };
     render(
@@ -330,8 +332,8 @@ describe("记录编辑器", () => {
     );
 
     expect((screen.getByRole("textbox", { name: "奶量（ml）" }) as HTMLInputElement).disabled).toBe(
-      true,
+      false,
     );
-    expect(screen.getByText("字段已停用，只保留历史值")).toBeTruthy();
+    expect(screen.queryByText("字段已停用，只保留历史值")).toBeNull();
   });
 });

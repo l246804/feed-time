@@ -3,21 +3,27 @@ import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditIcon from "@mui/icons-material/Edit";
-import RemoveIcon from "@mui/icons-material/Remove";
 import SaveIcon from "@mui/icons-material/Save";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import ViewModuleIcon from "@mui/icons-material/ViewModule";
 import {
+  Alert,
+  Box,
   Button,
+  Card,
+  CardContent,
   Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
+  Divider,
   IconButton,
   Stack,
+  TextField,
   Tooltip,
+  Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import {
@@ -35,7 +41,6 @@ import {
   updateRecordFieldOption,
   updateRecordType,
 } from "../api";
-import { isReadOnlyLegacyRecordType } from "../domain/record-catalog";
 import RecordTypeIcon from "./RecordTypeIcon";
 import RecordFieldEditorDialog, {
   fieldDraftPayload,
@@ -49,69 +54,45 @@ import type {
   Session,
 } from "../types/app";
 
-function NumberSetting({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <div className="field-stack">
-      <label className="field-label">{label}</label>
-      <div className="number-field-group">
-        <Button
-          aria-label={`${label}减少`}
-          className="step-button"
-          disabled={value <= min}
-          onClick={() => onChange(Math.max(min, value - 1))}
-          type="button"
-        >
-          <RemoveIcon fontSize="small" />
-        </Button>
-        <input
-          aria-label={label}
-          className="number-input"
-          max={max}
-          min={min}
-          step={1}
-          type="number"
-          value={value}
-          onChange={(event) => {
-            const next = Number(event.target.value);
-            if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)));
-          }}
-        />
-        <Button
-          aria-label={`${label}增加`}
-          className="step-button"
-          disabled={value >= max}
-          onClick={() => onChange(Math.min(max, value + 1))}
-          type="button"
-        >
-          <AddIcon fontSize="small" />
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function fieldKindLabel(field: RecordFieldDefinition): string {
-  if (field.kind === "number") return "数值";
-  if (field.kind === "text") return "文本";
-  return "字典";
+  return field.kind === "number" ? "数值" : field.kind === "text" ? "文本" : "字典";
 }
 
 function fieldDescription(field: RecordFieldDefinition): string {
   return [field.name, fieldKindLabel(field), field.unit, field.required ? "必填" : undefined]
     .filter(Boolean)
     .join(" · ");
+}
+
+function ConfirmDialog({
+  open,
+  title,
+  body,
+  confirmLabel = "确认删除",
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  body: string;
+  confirmLabel?: string;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog onClose={onClose} open={open}>
+      <DialogTitle>{title}</DialogTitle>
+      <DialogContent>
+        <DialogContentText>{body}</DialogContentText>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>取消</Button>
+        <Button color="error" onClick={onConfirm} variant="contained">
+          {confirmLabel}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
 }
 
 export default function SettingsView({
@@ -158,7 +139,6 @@ export default function SettingsView({
   } | null>(null);
 
   useEffect(() => setGroupWindowMinutes(config.groupWindowMinutes), [config.groupWindowMinutes]);
-
   function setSaving(id: string, saving: boolean): void {
     setSavingIds((current) => {
       const next = new Set(current);
@@ -167,19 +147,67 @@ export default function SettingsView({
       return next;
     });
   }
-
   function showError(cause: unknown): void {
     setMessage("");
     setError(cause instanceof ApiError ? cause.message : "保存失败，请稍后重试");
+  }
+  function replaceRecordType(updated: RecordTypeDefinition): void {
+    onRecordTypesChange((current) =>
+      current.map((item) => (item.id === updated.id ? updated : item)),
+    );
+  }
+  function replaceFieldState(
+    updated: RecordTypeDefinition,
+    fieldId: string,
+    patch: Partial<RecordFieldDefinition>,
+  ): void {
+    onRecordTypesChange((current) =>
+      current.map((item) => {
+        if (item.id !== updated.id) return item;
+        const responseField = updated.fields.find((field) => field.id === fieldId);
+        return {
+          ...item,
+          ...(responseField
+            ? {
+                fields: item.fields.map((field) =>
+                  field.id === fieldId ? { ...field, ...patch } : field,
+                ),
+              }
+            : {}),
+        };
+      }),
+    );
+  }
+  function replaceOptionState(
+    updated: RecordTypeDefinition,
+    optionId: string,
+    patch: Partial<RecordFieldDefinition["options"][number]>,
+  ): void {
+    onRecordTypesChange((current) =>
+      current.map((item) => {
+        if (item.id !== updated.id) return item;
+        const responseOption = updated.fields
+          .flatMap((field) => field.options)
+          .find((option) => option.id === optionId);
+        if (!responseOption) return item;
+        return {
+          ...item,
+          fields: item.fields.map((field) => ({
+            ...field,
+            options: field.options.map((option) =>
+              option.id === optionId ? { ...option, ...patch } : option,
+            ),
+          })),
+        };
+      }),
+    );
   }
 
   async function saveTimelineRule(): Promise<void> {
     setSaving("config", true);
     setError("");
-    setMessage("");
     try {
-      const next = await updateConfig(session.householdId, { groupWindowMinutes });
-      onConfigChange(next);
+      onConfigChange(await updateConfig(session.householdId, { groupWindowMinutes }));
       setMessage("记录规则已保存");
     } catch (cause) {
       showError(cause);
@@ -187,116 +215,50 @@ export default function SettingsView({
       setSaving("config", false);
     }
   }
-
-  async function toggleType(recordType: RecordTypeDefinition): Promise<void> {
-    setSaving(recordType.id, true);
+  async function toggleType(item: RecordTypeDefinition): Promise<void> {
+    setSaving(item.id, true);
     setError("");
-    setMessage("");
     try {
-      const updated = await updateRecordType(session.householdId, recordType.id, {
-        enabled: !recordType.enabled,
+      const updated = await updateRecordType(session.householdId, item.id, {
+        enabled: !item.enabled,
       });
-      onRecordTypesChange((current) =>
-        current.map((candidate) =>
-          candidate.id === updated.id ? { ...candidate, enabled: updated.enabled } : candidate,
-        ),
-      );
-      setMessage(updated.enabled ? `${updated.name}已启用` : `${updated.name}已停用`);
+      replaceRecordType(updated);
+      setMessage(`${updated.name}已${updated.enabled ? "启用" : "停用"}`);
     } catch (cause) {
       showError(cause);
     } finally {
-      setSaving(recordType.id, false);
+      setSaving(item.id, false);
     }
   }
-
-  async function moveType(
-    recordType: RecordTypeDefinition,
-    direction: "up" | "down",
-  ): Promise<void> {
-    setSaving(recordType.id, true);
+  async function moveType(item: RecordTypeDefinition, direction: "up" | "down"): Promise<void> {
+    setSaving(item.id, true);
     setError("");
-    setMessage("");
     try {
-      const nextRecordTypes = await moveRecordType(session.householdId, recordType.id, direction);
-      onRecordTypesChange(() => nextRecordTypes);
-      setMessage(`${recordType.name}已${direction === "up" ? "上移" : "下移"}`);
+      const next = await moveRecordType(session.householdId, item.id, direction);
+      onRecordTypesChange(() => next);
+      setMessage(`${item.name}已${direction === "up" ? "上移" : "下移"}`);
     } catch (cause) {
       showError(cause);
     } finally {
-      setSaving(recordType.id, false);
+      setSaving(item.id, false);
     }
   }
-
   async function confirmDelete(): Promise<void> {
     if (!pendingDelete) return;
-    const recordType = pendingDelete;
-    setSaving(recordType.id, true);
+    const item = pendingDelete;
+    setSaving(item.id, true);
     setError("");
-    setMessage("");
     try {
-      const nextRecordTypes = await deleteRecordType(session.householdId, recordType.id);
-      onRecordTypesChange(() => nextRecordTypes);
+      const next = await deleteRecordType(session.householdId, item.id);
+      onRecordTypesChange(() => next);
       setPendingDelete(null);
-      setMessage(`${recordType.name}已删除`);
+      setMessage(`${item.name}已删除`);
     } catch (cause) {
       showError(cause);
     } finally {
-      setSaving(recordType.id, false);
+      setSaving(item.id, false);
     }
   }
-
-  function replaceRecordField(updated: RecordTypeDefinition, fieldId: string): void {
-    const updatedField = updated.fields.find((field) => field.id === fieldId);
-    if (!updatedField) return;
-    onRecordTypesChange((current) =>
-      current.map((recordType) =>
-        recordType.id === updated.id
-          ? {
-              ...recordType,
-              fields: recordType.fields.map((field) =>
-                field.id === updatedField.id ? { ...field, enabled: updatedField.enabled } : field,
-              ),
-            }
-          : recordType,
-      ),
-    );
-  }
-
-  function replaceRecordFieldOption(
-    updated: RecordTypeDefinition,
-    fieldId: string,
-    optionId: string,
-  ): void {
-    const updatedField = updated.fields.find((field) => field.id === fieldId);
-    const updatedOption = updatedField?.options.find((option) => option.id === optionId);
-    if (!updatedOption) return;
-    onRecordTypesChange((current) =>
-      current.map((recordType) =>
-        recordType.id === updated.id
-          ? {
-              ...recordType,
-              fields: recordType.fields.map((field) =>
-                field.id === fieldId
-                  ? {
-                      ...field,
-                      options: field.options.map((option) =>
-                        option.id === updatedOption.id ? updatedOption : option,
-                      ),
-                    }
-                  : field,
-              ),
-            }
-          : recordType,
-      ),
-    );
-  }
-
-  function replaceRecordType(updated: RecordTypeDefinition): void {
-    onRecordTypesChange((current) =>
-      current.map((recordType) => (recordType.id === updated.id ? updated : recordType)),
-    );
-  }
-
   async function saveField(
     recordType: RecordTypeDefinition,
     field: RecordFieldDefinition | undefined,
@@ -305,17 +267,29 @@ export default function SettingsView({
     const payload = fieldDraftPayload(draft);
     const updated = field
       ? await updateRecordField(session.householdId, field.id, payload)
-      : await createRecordField(session.householdId, {
-          recordTypeId: recordType.id,
-          ...payload,
-          name: payload.name,
-          kind: payload.kind,
-        });
+      : await createRecordField(session.householdId, { recordTypeId: recordType.id, ...payload });
     replaceRecordType(updated);
     setFieldEditor(null);
     setMessage(field ? `${recordType.name}的字段已更新` : `${recordType.name}已新增字段`);
   }
-
+  async function toggleField(
+    recordType: RecordTypeDefinition,
+    field: RecordFieldDefinition,
+  ): Promise<void> {
+    setSaving(field.id, true);
+    setError("");
+    try {
+      const updated = await updateRecordField(session.householdId, field.id, {
+        enabled: !field.enabled,
+      });
+      replaceFieldState(updated, field.id, { enabled: !field.enabled });
+      setMessage(`${recordType.name}的“${field.name}”已${field.enabled ? "停用" : "启用"}`);
+    } catch (cause) {
+      showError(cause);
+    } finally {
+      setSaving(field.id, false);
+    }
+  }
   async function moveField(
     recordType: RecordTypeDefinition,
     field: RecordFieldDefinition,
@@ -332,7 +306,6 @@ export default function SettingsView({
       setSaving(field.id, false);
     }
   }
-
   async function confirmDeleteField(): Promise<void> {
     if (!pendingDeleteField) return;
     const { recordType, field } = pendingDeleteField;
@@ -348,7 +321,6 @@ export default function SettingsView({
       setSaving(field.id, false);
     }
   }
-
   async function saveOption(
     recordType: RecordTypeDefinition,
     field: RecordFieldDefinition,
@@ -357,10 +329,7 @@ export default function SettingsView({
   ): Promise<void> {
     const updated = option
       ? await updateRecordFieldOption(session.householdId, option.id, input)
-      : await createRecordFieldOption(session.householdId, {
-          recordFieldId: field.id,
-          ...input,
-        });
+      : await createRecordFieldOption(session.householdId, { recordFieldId: field.id, ...input });
     replaceRecordType(updated);
     setOptionEditor(null);
     setMessage(
@@ -369,7 +338,27 @@ export default function SettingsView({
         : `${recordType.name} · ${field.name}已新增选项`,
     );
   }
-
+  async function toggleOption(
+    recordType: RecordTypeDefinition,
+    field: RecordFieldDefinition,
+    option: RecordFieldDefinition["options"][number],
+  ): Promise<void> {
+    setSaving(option.id, true);
+    setError("");
+    try {
+      const updated = await updateRecordFieldOption(session.householdId, option.id, {
+        enabled: !option.enabled,
+      });
+      replaceOptionState(updated, option.id, { enabled: !option.enabled });
+      setMessage(
+        `${recordType.name} · ${field.name}的“${option.label}”已${option.enabled ? "停用" : "启用"}`,
+      );
+    } catch (cause) {
+      showError(cause);
+    } finally {
+      setSaving(option.id, false);
+    }
+  }
   async function moveOption(
     option: RecordFieldDefinition["options"][number],
     direction: "up" | "down",
@@ -385,7 +374,6 @@ export default function SettingsView({
       setSaving(option.id, false);
     }
   }
-
   async function confirmDeleteOption(): Promise<void> {
     if (!pendingDeleteOption) return;
     const { recordType, field, option } = pendingDeleteOption;
@@ -402,448 +390,341 @@ export default function SettingsView({
     }
   }
 
-  async function toggleField(
-    recordType: RecordTypeDefinition,
-    field: RecordFieldDefinition,
-  ): Promise<void> {
-    setSaving(field.id, true);
-    setError("");
-    setMessage("");
-    try {
-      const updated = await updateRecordField(session.householdId, field.id, {
-        enabled: !field.enabled,
-      });
-      replaceRecordField(updated, field.id);
-      setMessage(`${recordType.name}的“${field.name}”已${field.enabled ? "停用" : "启用"}`);
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      setSaving(field.id, false);
-    }
-  }
-
-  async function toggleOption(
-    recordType: RecordTypeDefinition,
-    field: RecordFieldDefinition,
-    option: RecordFieldDefinition["options"][number],
-  ): Promise<void> {
-    setSaving(option.id, true);
-    setError("");
-    setMessage("");
-    try {
-      const updated = await updateRecordFieldOption(session.householdId, option.id, {
-        enabled: !option.enabled,
-      });
-      replaceRecordFieldOption(updated, field.id, option.id);
-      setMessage(
-        `${recordType.name} · ${field.name}的“${option.label}”已${option.enabled ? "停用" : "启用"}`,
-      );
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      setSaving(option.id, false);
-    }
-  }
-
+  const orderedTypes = [...recordTypes].sort(
+    (left, right) => left.sortOrder - right.sortOrder || left.name.localeCompare(right.name),
+  );
   return (
-    <div className="page-stack">
-      <section className="page-heading">
-        <div>
-          <p className="eyebrow">家庭设置</p>
-          <h1>记录配置</h1>
-          <p className="muted-text">家庭成员共用这里的记录类型和填写规则。</p>
-        </div>
-      </section>
-
-      <section className="settings-card" aria-labelledby="record-types-title">
-        <div className="section-heading">
-          <div>
-            <h2 id="record-types-title">记录类型</h2>
-            <p>每个类型可包含数值、文本和字典字段；备注始终显示但不必填写。</p>
-          </div>
-          {recordTypes.length > 0 && (
-            <Button
-              className="primary-button compact-button"
-              onClick={() => onAddRecordType()}
-              startIcon={<AddIcon />}
-              type="button"
-            >
-              新增记录类型
-            </Button>
-          )}
-        </div>
-
-        {recordTypes.length === 0 ? (
-          <div className="empty-state settings-empty-state">
-            <ViewModuleIcon aria-hidden="true" />
-            <strong>还没有记录类型</strong>
-            <span>先添加一个适合家庭的记录类型，再开始记录照护事实。</span>
-            <Button
-              className="primary-button"
-              onClick={() => onAddRecordType()}
-              startIcon={<AddIcon />}
-              type="button"
-            >
-              新增记录类型
-            </Button>
-          </div>
-        ) : (
-          <div className="record-type-settings-list">
-            {[...recordTypes]
-              .sort(
-                (left, right) =>
-                  left.sortOrder - right.sortOrder || left.name.localeCompare(right.name),
-              )
-              .map((recordType, index, orderedRecordTypes) => {
-                const readOnly = isReadOnlyLegacyRecordType(recordType.typeKey);
-                return (
-                  <article className="record-type-settings-row" key={recordType.id}>
-                    <div className="record-type-settings-icon" aria-hidden="true">
-                      <RecordTypeIcon icon={recordType.icon} />
-                    </div>
-                    <div className="record-type-settings-main">
-                      <div className="record-type-settings-heading">
-                        <strong>{recordType.name}</strong>
-                        <span
-                          className={
-                            recordType.enabled ? "status-pill" : "status-pill status-pill-muted"
-                          }
+    <Stack spacing={3}>
+      <Box>
+        <Typography color="text.secondary" variant="overline">
+          家庭设置
+        </Typography>
+        <Typography component="h1" variant="h4">
+          记录配置
+        </Typography>
+        <Typography color="text.secondary">家庭成员共用这里的记录类型和填写规则。</Typography>
+      </Box>
+      <Card component="section" aria-labelledby="record-types-title">
+        <CardContent>
+          <Stack
+            direction="row"
+            sx={{ alignItems: "center", justifyContent: "space-between", mb: 2 }}
+          >
+            <Box>
+              <Typography component="h2" id="record-types-title" variant="h6">
+                记录类型
+              </Typography>
+              <Typography color="text.secondary" variant="body2">
+                每个类型可包含数值、文本和字典字段；备注始终显示但不必填写。
+              </Typography>
+            </Box>
+            {recordTypes.length > 0 && (
+              <Button onClick={onAddRecordType} startIcon={<AddIcon />} variant="contained">
+                新增记录类型
+              </Button>
+            )}
+          </Stack>
+          {recordTypes.length === 0 ? (
+            <Stack spacing={1} sx={{ alignItems: "center", py: 5, textAlign: "center" }}>
+              <ViewModuleIcon color="disabled" sx={{ fontSize: 48 }} />
+              <Typography variant="h6">还没有记录类型</Typography>
+              <Typography color="text.secondary">
+                先添加一个适合家庭的记录类型，再开始记录照护事实。
+              </Typography>
+              <Button onClick={onAddRecordType} startIcon={<AddIcon />} variant="contained">
+                新增记录类型
+              </Button>
+            </Stack>
+          ) : (
+            <Stack divider={<Divider />} spacing={2}>
+              {orderedTypes.map((item, index) => (
+                <Box key={item.id} sx={{ pt: index === 0 ? 0 : 2 }}>
+                  <Stack direction="row" spacing={2} sx={{ alignItems: "flex-start" }}>
+                    <RecordTypeIcon color="primary" fontSize="large" icon={item.icon} />
+                    <Box sx={{ flex: 1 }}>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ alignItems: "center", flexWrap: "wrap" }}
+                      >
+                        <Typography variant="h6">{item.name}</Typography>
+                        <Typography
+                          color={item.enabled ? "success.main" : "text.secondary"}
+                          variant="body2"
                         >
-                          {readOnly ? "历史只读" : recordType.enabled ? "启用" : "停用"}
-                        </span>
-                        {!readOnly && (
-                          <div className="record-type-settings-actions">
-                            <Tooltip title="编辑记录类型">
-                              <IconButton
-                                aria-label={`编辑${recordType.name}`}
-                                disabled={savingIds.has(recordType.id)}
-                                onClick={() => onEditRecordType?.(recordType)}
-                                size="small"
-                              >
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="上移">
-                              <span>
-                                <IconButton
-                                  aria-label={`上移${recordType.name}`}
-                                  disabled={
-                                    index === 0 ||
-                                    savingIds.has(recordType.id) ||
-                                    orderedRecordTypes[index - 1] === undefined
-                                  }
-                                  onClick={() => void moveType(recordType, "up")}
-                                  size="small"
-                                >
-                                  <ArrowUpwardIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                            <Tooltip title="下移">
-                              <span>
-                                <IconButton
-                                  aria-label={`下移${recordType.name}`}
-                                  disabled={
-                                    index === orderedRecordTypes.length - 1 ||
-                                    savingIds.has(recordType.id) ||
-                                    orderedRecordTypes[index + 1] === undefined
-                                  }
-                                  onClick={() => void moveType(recordType, "down")}
-                                  size="small"
-                                >
-                                  <ArrowDownwardIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                            <Tooltip title="永久删除">
-                              <IconButton
-                                aria-label={`删除${recordType.name}`}
-                                disabled={savingIds.has(recordType.id)}
-                                onClick={() => setPendingDelete(recordType)}
-                                size="small"
-                              >
-                                <DeleteOutlineIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          </div>
-                        )}
-                      </div>
-                      {!readOnly && (
+                          {item.enabled ? "启用" : "停用"}
+                        </Typography>
+                      </Stack>
+                      <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap", mt: 1 }}>
+                        <Tooltip title="编辑记录类型">
+                          <IconButton
+                            aria-label={`编辑${item.name}`}
+                            onClick={() => onEditRecordType?.(item)}
+                            size="small"
+                          >
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="上移">
+                          <span>
+                            <IconButton
+                              aria-label={`上移${item.name}`}
+                              disabled={index === 0 || savingIds.has(item.id)}
+                              onClick={() => void moveType(item, "up")}
+                              size="small"
+                            >
+                              <ArrowUpwardIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                        <Tooltip title="下移">
+                          <span>
+                            <IconButton
+                              aria-label={`下移${item.name}`}
+                              disabled={index === orderedTypes.length - 1 || savingIds.has(item.id)}
+                              onClick={() => void moveType(item, "down")}
+                              size="small"
+                            >
+                              <ArrowDownwardIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
                         <Button
-                          aria-label={`新增字段到${recordType.name}`}
-                          onClick={() => setFieldEditor({ recordType })}
+                          aria-label={item.enabled ? `停用${item.name}` : `启用${item.name}`}
+                          disabled={savingIds.has(item.id)}
+                          onClick={() => void toggleType(item)}
                           size="small"
-                          startIcon={<AddIcon />}
-                          type="button"
-                          variant="outlined"
+                          startIcon={item.enabled ? <VisibilityOffIcon /> : <VisibilityIcon />}
                         >
-                          添加字段
+                          {item.enabled ? "停用" : "启用"}
                         </Button>
-                      )}
-                      <div className="record-type-field-list">
-                        {recordType.fields.length === 0 ? (
-                          <span>仅备注</span>
+                        <IconButton
+                          aria-label={`删除${item.name}`}
+                          disabled={savingIds.has(item.id)}
+                          onClick={() => setPendingDelete(item)}
+                          size="small"
+                        >
+                          <DeleteOutlineIcon fontSize="small" />
+                        </IconButton>
+                      </Stack>
+                      <Button
+                        onClick={() => setFieldEditor({ recordType: item })}
+                        size="small"
+                        startIcon={<AddIcon />}
+                        sx={{ mt: 1 }}
+                        variant="outlined"
+                      >
+                        添加字段
+                      </Button>
+                      <Stack spacing={1} sx={{ mt: 1 }}>
+                        {item.fields.length === 0 ? (
+                          <Typography color="text.secondary" variant="body2">
+                            仅备注
+                          </Typography>
                         ) : (
-                          recordType.fields.map((field, fieldIndex) => (
-                            <div className="record-field-settings-row" key={field.id}>
-                              <div className="record-field-settings-main">
-                                <span className="field-summary-chip">
-                                  {fieldDescription(field)}
-                                  {field.enabled ? "" : " · 已停用"}
-                                </span>
-                                {!readOnly && (
-                                  <Stack direction="row" spacing={0.25}>
-                                    <Tooltip title="编辑字段">
-                                      <IconButton
-                                        aria-label={`编辑字段${field.name}`}
-                                        disabled={savingIds.has(field.id)}
-                                        onClick={() => setFieldEditor({ recordType, field })}
-                                        size="small"
+                          item.fields.map((field, fieldIndex) => (
+                            <Card key={field.id} variant="outlined">
+                              <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
+                                <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                                  <Typography sx={{ flex: 1 }} variant="body2">
+                                    {fieldDescription(field)}
+                                    {!field.enabled ? " · 已停用" : ""}
+                                  </Typography>
+                                  <IconButton
+                                    aria-label={`编辑字段${field.name}`}
+                                    onClick={() => setFieldEditor({ recordType: item, field })}
+                                    size="small"
+                                  >
+                                    <EditIcon fontSize="small" />
+                                  </IconButton>
+                                  <IconButton
+                                    aria-label={`上移字段${field.name}`}
+                                    disabled={fieldIndex === 0}
+                                    onClick={() => void moveField(item, field, "up")}
+                                    size="small"
+                                  >
+                                    <ArrowUpwardIcon fontSize="small" />
+                                  </IconButton>
+                                  <IconButton
+                                    aria-label={`下移字段${field.name}`}
+                                    disabled={fieldIndex === item.fields.length - 1}
+                                    onClick={() => void moveField(item, field, "down")}
+                                    size="small"
+                                  >
+                                    <ArrowDownwardIcon fontSize="small" />
+                                  </IconButton>
+                                  <Button
+                                    aria-label={
+                                      field.enabled
+                                        ? `停用字段${field.name}`
+                                        : `启用字段${field.name}`
+                                    }
+                                    onClick={() => void toggleField(item, field)}
+                                    size="small"
+                                  >
+                                    {field.enabled ? "停用" : "启用"}
+                                  </Button>
+                                  <IconButton
+                                    aria-label={`删除字段${field.name}`}
+                                    onClick={() =>
+                                      setPendingDeleteField({ recordType: item, field })
+                                    }
+                                    size="small"
+                                  >
+                                    <DeleteOutlineIcon fontSize="small" />
+                                  </IconButton>
+                                </Stack>
+                                {field.kind === "dictionary" && (
+                                  <Stack spacing={0.5} sx={{ pl: 1, pt: 1 }}>
+                                    {field.options.map((option, optionIndex) => (
+                                      <Stack
+                                        direction="row"
+                                        key={option.id}
+                                        spacing={0.5}
+                                        sx={{ alignItems: "center" }}
                                       >
-                                        <EditIcon fontSize="small" />
-                                      </IconButton>
-                                    </Tooltip>
-                                    <Tooltip title="上移字段">
-                                      <span>
+                                        <Typography
+                                          color={option.enabled ? "text.primary" : "text.disabled"}
+                                          sx={{ flex: 1 }}
+                                          variant="body2"
+                                        >
+                                          {option.label}
+                                          {option.isDefault ? " · 默认" : ""}
+                                          {!option.enabled ? " · 已停用" : ""}
+                                        </Typography>
                                         <IconButton
-                                          aria-label={`上移字段${field.name}`}
-                                          disabled={fieldIndex === 0 || savingIds.has(field.id)}
-                                          onClick={() => void moveField(recordType, field, "up")}
+                                          aria-label={`编辑选项${option.label}`}
+                                          onClick={() =>
+                                            setOptionEditor({ recordType: item, field, option })
+                                          }
+                                          size="small"
+                                        >
+                                          <EditIcon fontSize="small" />
+                                        </IconButton>
+                                        <IconButton
+                                          aria-label={`上移选项${option.label}`}
+                                          disabled={optionIndex === 0}
+                                          onClick={() => void moveOption(option, "up")}
                                           size="small"
                                         >
                                           <ArrowUpwardIcon fontSize="small" />
                                         </IconButton>
-                                      </span>
-                                    </Tooltip>
-                                    <Tooltip title="下移字段">
-                                      <span>
                                         <IconButton
-                                          aria-label={`下移字段${field.name}`}
-                                          disabled={
-                                            fieldIndex === recordType.fields.length - 1 ||
-                                            savingIds.has(field.id)
-                                          }
-                                          onClick={() => void moveField(recordType, field, "down")}
+                                          aria-label={`下移选项${option.label}`}
+                                          disabled={optionIndex === field.options.length - 1}
+                                          onClick={() => void moveOption(option, "down")}
                                           size="small"
                                         >
                                           <ArrowDownwardIcon fontSize="small" />
                                         </IconButton>
-                                      </span>
-                                    </Tooltip>
-                                    <Tooltip title="删除字段">
-                                      <IconButton
-                                        aria-label={`删除字段${field.name}`}
-                                        disabled={savingIds.has(field.id)}
-                                        onClick={() => setPendingDeleteField({ recordType, field })}
-                                        size="small"
-                                      >
-                                        <DeleteOutlineIcon fontSize="small" />
-                                      </IconButton>
-                                    </Tooltip>
+                                        <Button
+                                          aria-label={
+                                            option.enabled
+                                              ? `停用选项${option.label}`
+                                              : `启用选项${option.label}`
+                                          }
+                                          onClick={() => void toggleOption(item, field, option)}
+                                          size="small"
+                                        >
+                                          {option.enabled ? "停用" : "启用"}
+                                        </Button>
+                                        <IconButton
+                                          aria-label={`删除选项${option.label}`}
+                                          onClick={() =>
+                                            setPendingDeleteOption({
+                                              recordType: item,
+                                              field,
+                                              option,
+                                            })
+                                          }
+                                          size="small"
+                                        >
+                                          <DeleteOutlineIcon fontSize="small" />
+                                        </IconButton>
+                                      </Stack>
+                                    ))}
+                                    <Button
+                                      onClick={() => setOptionEditor({ recordType: item, field })}
+                                      size="small"
+                                      startIcon={<AddIcon />}
+                                    >
+                                      添加选项
+                                    </Button>
                                   </Stack>
                                 )}
-                                {field.kind === "dictionary" && (
-                                  <Stack spacing={0.5}>
-                                    <div className="record-option-settings-list">
-                                      {field.options.map((option, optionIndex) => (
-                                        <Stack direction="row" key={option.id} spacing={0.25}>
-                                          <Button
-                                            aria-label={`${option.enabled ? "停用" : "启用"}选项${option.label}`}
-                                            aria-pressed={option.enabled}
-                                            className={
-                                              option.enabled
-                                                ? "field-option-toggle"
-                                                : "field-option-toggle field-option-toggle-disabled"
-                                            }
-                                            disabled={readOnly || savingIds.has(option.id)}
-                                            onClick={() =>
-                                              void toggleOption(recordType, field, option)
-                                            }
-                                            type="button"
-                                          >
-                                            {option.label}
-                                            {option.isDefault ? " · 默认" : ""}
-                                          </Button>
-                                          {!readOnly && (
-                                            <>
-                                              <IconButton
-                                                aria-label={`编辑选项${option.label}`}
-                                                disabled={savingIds.has(option.id)}
-                                                onClick={() =>
-                                                  setOptionEditor({ recordType, field, option })
-                                                }
-                                                size="small"
-                                              >
-                                                <EditIcon fontSize="small" />
-                                              </IconButton>
-                                              <IconButton
-                                                aria-label={`上移选项${option.label}`}
-                                                disabled={
-                                                  optionIndex === 0 || savingIds.has(option.id)
-                                                }
-                                                onClick={() => void moveOption(option, "up")}
-                                                size="small"
-                                              >
-                                                <ArrowUpwardIcon fontSize="small" />
-                                              </IconButton>
-                                              <IconButton
-                                                aria-label={`下移选项${option.label}`}
-                                                disabled={
-                                                  optionIndex === field.options.length - 1 ||
-                                                  savingIds.has(option.id)
-                                                }
-                                                onClick={() => void moveOption(option, "down")}
-                                                size="small"
-                                              >
-                                                <ArrowDownwardIcon fontSize="small" />
-                                              </IconButton>
-                                              <IconButton
-                                                aria-label={`删除选项${option.label}`}
-                                                disabled={savingIds.has(option.id)}
-                                                onClick={() =>
-                                                  setPendingDeleteOption({
-                                                    recordType,
-                                                    field,
-                                                    option,
-                                                  })
-                                                }
-                                                size="small"
-                                              >
-                                                <DeleteOutlineIcon fontSize="small" />
-                                              </IconButton>
-                                            </>
-                                          )}
-                                        </Stack>
-                                      ))}
-                                    </div>
-                                    {!readOnly && (
-                                      <Button
-                                        aria-label={`新增选项到${field.name}`}
-                                        onClick={() => setOptionEditor({ recordType, field })}
-                                        size="small"
-                                        startIcon={<AddIcon />}
-                                        sx={{ alignSelf: "flex-start" }}
-                                      >
-                                        添加选项
-                                      </Button>
-                                    )}
-                                  </Stack>
-                                )}
-                              </div>
-                              {!readOnly && (
-                                <Button
-                                  aria-label={`${field.enabled ? "停用" : "启用"}字段${field.name}`}
-                                  className="icon-button compact-icon-button"
-                                  disabled={savingIds.has(field.id)}
-                                  onClick={() => void toggleField(recordType, field)}
-                                  type="button"
-                                >
-                                  {field.enabled ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                                </Button>
-                              )}
-                            </div>
+                              </CardContent>
+                            </Card>
                           ))
                         )}
-                      </div>
-                    </div>
-                    {!readOnly && (
-                      <Button
-                        aria-label={`${recordType.enabled ? "停用" : "启用"}${recordType.name}`}
-                        className="secondary-button compact-button"
-                        disabled={savingIds.has(recordType.id)}
-                        onClick={() => void toggleType(recordType)}
-                        type="button"
-                      >
-                        {recordType.enabled ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                        {recordType.enabled ? "停用" : "启用"}
-                      </Button>
-                    )}
-                  </article>
-                );
-              })}
-          </div>
-        )}
-      </section>
-
-      <section className="settings-card" aria-labelledby="timeline-rule-title">
-        <div className="section-heading">
-          <div>
-            <h2 id="timeline-rule-title">时间线</h2>
-            <p>相近时间的记录会在列表中归为一组。</p>
-          </div>
-        </div>
-        <div className="form-grid settings-grid">
-          <NumberSetting
-            label="时间线聚合（分钟）"
-            max={120}
-            min={1}
-            value={groupWindowMinutes}
-            onChange={setGroupWindowMinutes}
-          />
-        </div>
-        <div className="settings-actions">
-          <Button
-            className="secondary-button"
-            disabled={savingIds.has("config")}
-            onClick={() => void saveTimelineRule()}
-            startIcon={<SaveIcon />}
-            type="button"
-          >
-            保存规则
-          </Button>
-        </div>
-      </section>
-
-      <section className="settings-card invite-card" aria-labelledby="invite-title">
-        <div>
-          <h2 id="invite-title">家庭邀请码</h2>
-          <p>邀请照护者加入“{session.householdName}”。</p>
-        </div>
-        <code>{session.inviteCode || "加入家庭时使用的邀请码"}</code>
-      </section>
-
+                      </Stack>
+                    </Box>
+                  </Stack>
+                </Box>
+              ))}
+            </Stack>
+          )}
+        </CardContent>
+      </Card>
+      <Card component="section" aria-labelledby="timeline-rule-title">
+        <CardContent>
+          <Typography component="h2" id="timeline-rule-title" variant="h6">
+            时间线规则
+          </Typography>
+          <Typography color="text.secondary" variant="body2">
+            相邻记录在此时间窗口内会聚合展示。
+          </Typography>
+          <Stack direction="row" spacing={2} sx={{ alignItems: "center", mt: 2 }}>
+            <TextField
+              inputMode="numeric"
+              label="聚合窗口（分钟）"
+              onChange={(event) => setGroupWindowMinutes(Number(event.target.value))}
+              slotProps={{ htmlInput: { min: 1, max: 120, step: 1 } }}
+              type="number"
+              value={groupWindowMinutes}
+            />
+            <Button
+              disabled={savingIds.has("config")}
+              onClick={() => void saveTimelineRule()}
+              startIcon={<SaveIcon />}
+              variant="contained"
+            >
+              保存规则
+            </Button>
+          </Stack>
+        </CardContent>
+      </Card>
       {message && (
-        <p className="success-message" role="status">
+        <Alert severity="success" role="status">
           {message}
-        </p>
+        </Alert>
       )}
       {error && (
-        <p className="error-message" role="alert">
+        <Alert severity="error" role="alert">
           {error}
-        </p>
+        </Alert>
       )}
 
-      <Dialog
-        aria-labelledby="delete-record-type-title"
-        onClose={() => {
-          if (!pendingDelete || !savingIds.has(pendingDelete.id)) setPendingDelete(null);
-        }}
-        open={pendingDelete !== null}
-      >
-        <DialogTitle id="delete-record-type-title">
-          删除{pendingDelete?.name ?? "记录类型"}
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText>删除后不会影响已经保存的记录。此操作无法撤销。</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button
-            disabled={pendingDelete ? savingIds.has(pendingDelete.id) : false}
-            onClick={() => setPendingDelete(null)}
-          >
-            取消
-          </Button>
-          <Button
-            color="error"
-            disabled={pendingDelete ? savingIds.has(pendingDelete.id) : false}
-            onClick={() => void confirmDelete()}
-            variant="contained"
-          >
-            确认删除
-          </Button>
-        </DialogActions>
-      </Dialog>
-
+      <ConfirmDialog
+        body="删除后不会影响已经保存的记录。此操作无法撤销。"
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => void confirmDelete()}
+        open={Boolean(pendingDelete)}
+        title={`删除${pendingDelete?.name ?? "记录类型"}`}
+      />
+      <ConfirmDialog
+        body={`删除字段“${pendingDeleteField?.field.name ?? ""}”后，历史记录仍会保留旧定义。`}
+        onClose={() => setPendingDeleteField(null)}
+        onConfirm={() => void confirmDeleteField()}
+        open={Boolean(pendingDeleteField)}
+        title="删除记录字段"
+      />
+      <ConfirmDialog
+        body={`删除选项“${pendingDeleteOption?.option.label ?? ""}”后，历史记录仍会保留旧值。`}
+        onClose={() => setPendingDeleteOption(null)}
+        onConfirm={() => void confirmDeleteOption()}
+        open={Boolean(pendingDeleteOption)}
+        title="删除字典选项"
+      />
       <RecordFieldEditorDialog
         field={fieldEditor?.field}
         onClose={() => setFieldEditor(null)}
@@ -852,9 +733,8 @@ export default function SettingsView({
             ? saveField(fieldEditor.recordType, fieldEditor.field, draft)
             : Promise.resolve()
         }
-        open={fieldEditor !== null}
+        open={Boolean(fieldEditor)}
       />
-
       <RecordFieldOptionEditorDialog
         onClose={() => setOptionEditor(null)}
         onSubmit={(input) =>
@@ -862,51 +742,9 @@ export default function SettingsView({
             ? saveOption(optionEditor.recordType, optionEditor.field, optionEditor.option, input)
             : Promise.resolve()
         }
-        open={optionEditor !== null}
+        open={Boolean(optionEditor)}
         option={optionEditor?.option}
       />
-
-      <Dialog
-        onClose={() => {
-          if (!pendingDeleteField || !savingIds.has(pendingDeleteField.field.id)) {
-            setPendingDeleteField(null);
-          }
-        }}
-        open={pendingDeleteField !== null}
-      >
-        <DialogTitle>删除字段{pendingDeleteField?.field.name ?? ""}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            删除后不能恢复，已经保存的记录仍会保留自己的数据快照。
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPendingDeleteField(null)}>取消</Button>
-          <Button color="error" onClick={() => void confirmDeleteField()} variant="contained">
-            确认删除字段
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      <Dialog
-        onClose={() => {
-          if (!pendingDeleteOption || !savingIds.has(pendingDeleteOption.option.id)) {
-            setPendingDeleteOption(null);
-          }
-        }}
-        open={pendingDeleteOption !== null}
-      >
-        <DialogTitle>删除选项{pendingDeleteOption?.option.label ?? ""}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>删除后不能恢复，历史记录中的快照不受影响。</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPendingDeleteOption(null)}>取消</Button>
-          <Button color="error" onClick={() => void confirmDeleteOption()} variant="contained">
-            确认删除选项
-          </Button>
-        </DialogActions>
-      </Dialog>
-    </div>
+    </Stack>
   );
 }

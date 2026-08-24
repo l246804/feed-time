@@ -1,5 +1,6 @@
 import CheckIcon from "@mui/icons-material/Check";
 import {
+  Alert,
   Button,
   Checkbox,
   Dialog,
@@ -86,11 +87,7 @@ export default function RecordFieldOptionEditorDialog({
             }
             label="设为默认选项"
           />
-          {error && (
-            <span role="alert" style={{ color: "#b3261e" }}>
-              {error}
-            </span>
-          )}
+          {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>

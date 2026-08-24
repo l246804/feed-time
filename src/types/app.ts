@@ -1,4 +1,3 @@
-export const RECORD_TYPES = ["feed", "diaper", "temperature", "special_event"] as const;
 export type RecordType = string;
 export type RecordStatus = "active" | "voided";
 export type RecordData = Record<string, string | number>;
@@ -45,16 +44,12 @@ export interface RecordItem {
   caregiverId: string;
   caregiverNickname: string | null;
   type: RecordType;
-  recordTime?: string;
-  remark?: string | null;
-  fieldValues?: RecordData;
-  recordTypeSnapshot?: RecordTypeDefinition;
-  currentVersion?: number;
-  // Legacy aliases are removed after the remaining UI panels migrate.
-  occurredAt: string;
-  data: RecordData;
+  recordTime: string;
+  remark: string | null;
+  fieldValues: RecordData;
+  recordTypeSnapshot: RecordTypeDefinition;
   status: RecordStatus;
-  version: number;
+  currentVersion: number;
   updatedAt: string;
 }
 
@@ -63,12 +58,10 @@ export interface RecordSnapshot {
   recordId: string;
   version: number;
   type: RecordType;
-  recordTime?: string;
-  remark?: string | null;
-  fieldValues?: RecordData;
-  recordTypeSnapshot?: RecordTypeDefinition;
-  occurredAt: string;
-  data: RecordData;
+  recordTime: string;
+  remark: string | null;
+  fieldValues: RecordData;
+  recordTypeSnapshot: RecordTypeDefinition;
 }
 
 export interface RecordVersion {
@@ -78,31 +71,9 @@ export interface RecordVersion {
   changedAt: string;
 }
 
-export const DICTIONARY_KINDS = [
-  "diaper_amount",
-  "diaper_shape",
-  "diaper_color",
-  "special_event",
-] as const;
-export type DictionaryKind = (typeof DICTIONARY_KINDS)[number];
-
-export interface DictionaryItem {
-  id: string;
-  kind: DictionaryKind;
-  itemKey: string;
-  label: string;
-  sortOrder: number;
-  enabled: boolean;
-  isDefault: boolean;
-}
-
 export interface HouseholdConfig {
   householdId: string;
-  mlStep: number | null;
-  milkDefaultMl: number | null;
-  waterDefaultMl: number | null;
   groupWindowMinutes: number;
-  dictionaries: Record<DictionaryKind, DictionaryItem[]>;
 }
 
 export interface Baby {

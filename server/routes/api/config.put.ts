@@ -10,9 +10,6 @@ export default defineHandler(async (event) => {
   await requireHouseholdSession(event, householdId);
   return {
     config: await updateHouseholdConfig(householdId, {
-      mlStep: body.mlStep,
-      milkDefaultMl: body.milkDefaultMl,
-      waterDefaultMl: body.waterDefaultMl,
       groupWindowMinutes: body.groupWindowMinutes,
     }),
   };

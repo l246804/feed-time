@@ -1,8 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
-import unocss from "unocss/vite";
 import { defineConfig } from "vite-plus";
-import { unocssBuildCss } from "./vite/unocss-build-css";
 
 export default defineConfig({
   server: {
@@ -26,8 +24,6 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    unocss({ mode: "per-module" }),
-    unocssBuildCss(),
     nitro({
       serverDir: "./server",
       experimental: { database: true },

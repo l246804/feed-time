@@ -8,46 +8,17 @@ afterEach(cleanup);
 
 const config: HouseholdConfig = {
   householdId: "household",
-  mlStep: 5,
-  milkDefaultMl: 10,
-  waterDefaultMl: 10,
   groupWindowMinutes: 5,
-  dictionaries: {
-    diaper_amount: [
-      {
-        id: "amount",
-        kind: "diaper_amount",
-        itemKey: "medium",
-        label: "中",
-        sortOrder: 0,
-        enabled: true,
-        isDefault: true,
-      },
-    ],
-    diaper_shape: [],
-    diaper_color: [],
-    special_event: [
-      {
-        id: "event",
-        kind: "special_event",
-        itemKey: "other",
-        label: "其他",
-        sortOrder: 0,
-        enabled: true,
-        isDefault: true,
-      },
-    ],
-  },
 };
 
 const recordTypes: RecordTypeDefinition[] = [
   {
-    id: "feed",
-    typeKey: "feed",
-    name: "旧版喂养",
-    icon: "baby",
+    id: "medicine",
+    typeKey: "medicine",
+    name: "用药",
+    icon: "pill",
     sortOrder: 0,
-    enabled: false,
+    enabled: true,
     fields: [
       {
         id: "formula",
@@ -106,19 +77,27 @@ const recordTypes: RecordTypeDefinition[] = [
   },
 ];
 
-function record(id: string, data: RecordItem["data"], occurredAt: string): RecordItem {
+function record(
+  id: string,
+  fieldValues: RecordItem["fieldValues"],
+  recordTime: string,
+): RecordItem {
   return {
     id,
     householdId: "household",
     babyId: "baby",
     caregiverId: "caregiver",
     caregiverNickname: "妈妈",
-    type: "feed",
-    occurredAt,
-    data,
+    type: "medicine",
+    recordTime,
+    remark: typeof fieldValues.remark === "string" ? String(fieldValues.remark) : null,
+    fieldValues: Object.fromEntries(
+      Object.entries(fieldValues).filter(([key]) => key !== "remark"),
+    ),
+    recordTypeSnapshot: recordTypes[1],
     status: "active",
-    version: 1,
-    updatedAt: occurredAt,
+    currentVersion: 1,
+    updatedAt: recordTime,
   };
 }
 
@@ -131,8 +110,8 @@ describe("记录时间线", () => {
         onSelect={onSelect}
         recordTypes={recordTypes}
         records={[
-          record("with-note", { formulaMl: 30, note: "睡前奶" }, "2026-08-21T08:00:00.000Z"),
-          record("without-note", { formulaMl: 20 }, "2026-08-21T07:57:00.000Z"),
+          record("with-note", { dose: 30, remark: "睡前奶" }, "2026-08-21T08:00:00.000Z"),
+          record("without-note", { dose: 20 }, "2026-08-21T07:57:00.000Z"),
         ]}
       />,
     );
@@ -153,7 +132,7 @@ describe("记录时间线", () => {
           {
             ...record(
               "medicine",
-              { dose: 2.5, method: "oral", note: "退烧药" },
+              { dose: 2.5, method: "oral", remark: "退烧药" },
               "2026-08-21T09:00:00.000Z",
             ),
             type: "medicine",

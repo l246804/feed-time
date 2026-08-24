@@ -10,8 +10,8 @@ export interface RecordGroup {
   records: RecordItem[];
 }
 
-export function recordTimeOf(record: Pick<RecordItem, "recordTime" | "occurredAt">): string {
-  return record.recordTime ?? record.occurredAt;
+export function recordTimeOf(record: Pick<RecordItem, "recordTime">): string {
+  return record.recordTime;
 }
 
 export function localDayKey(value: string | Date): string {

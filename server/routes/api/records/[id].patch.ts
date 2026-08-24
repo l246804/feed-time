@@ -15,12 +15,10 @@ export default defineHandler(async (event) => {
       id,
       householdId,
       changedBy: session.caregiverId,
-      expectedVersion: requirePositiveInteger(body.expectedVersion ?? body.version, "版本号"),
+      expectedVersion: requirePositiveInteger(body.expectedVersion, "版本号"),
       recordTime: typeof body.recordTime === "string" ? body.recordTime : undefined,
       remark: body.remark,
-      fieldValues: body.fieldValues,
-      occurredAt: typeof body.occurredAt === "string" ? body.occurredAt : undefined,
-      data: body.data,
+      fieldValues: asBody(body.fieldValues),
     }),
   };
 });

@@ -1,11 +1,24 @@
-import { Button } from "@base-ui/react/button";
-import { NumberField } from "@base-ui/react/number-field";
-import { Select } from "@base-ui/react/select";
-import { Toggle } from "@base-ui/react/toggle";
-import { ToggleGroup } from "@base-ui/react/toggle-group";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import CheckIcon from "@mui/icons-material/Check";
+import MenuItem from "@mui/material/MenuItem";
+import {
+  Alert,
+  Box,
+  Button,
+  FormControl,
+  FormHelperText,
+  InputLabel,
+  Select,
+  Stack,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, createRecord, updateRecord } from "../api";
-import { recordTypeIconClass } from "../domain/record-catalog";
+import RecordTypeIcon from "./RecordTypeIcon";
 import type {
   RecordData,
   RecordFieldDefinition,
@@ -81,8 +94,7 @@ function defaultData(definition: RecordTypeDefinition | undefined): RecordData {
         const value = optionDefault(field);
         return value === undefined ? [] : [[field.fieldKey, value]];
       }
-      if (field.defaultValue === undefined) return [];
-      return [[field.fieldKey, field.defaultValue]];
+      return field.defaultValue === undefined ? [] : [[field.fieldKey, field.defaultValue]];
     }),
   );
 }
@@ -92,10 +104,8 @@ function initialData(
   record?: RecordItem,
   snapshot?: RecordSnapshot,
 ): RecordData {
-  if (snapshot?.fieldValues ?? record?.fieldValues ?? snapshot?.data ?? record?.data) {
-    return {
-      ...(snapshot?.fieldValues ?? record?.fieldValues ?? snapshot?.data ?? record?.data),
-    };
+  if (snapshot?.fieldValues || record?.fieldValues) {
+    return { ...(snapshot?.fieldValues ?? record?.fieldValues) };
   }
   return defaultData(definition);
 }
@@ -104,133 +114,70 @@ function fieldLabel(field: RecordFieldDefinition): string {
   return field.unit ? `${field.name}（${field.unit}）` : field.name;
 }
 
-function NumberInputField({
+function FieldInput({
   field,
   value,
   onChange,
 }: {
   field: RecordFieldDefinition;
-  value: number | undefined;
-  onChange: (value: number | undefined) => void;
+  value: string | number | undefined;
+  onChange: (value: string | number | undefined) => void;
 }) {
   const label = fieldLabel(field);
+  const helper = !field.enabled ? "字段已停用，只保留历史值" : undefined;
+  if (field.kind === "dictionary") {
+    const options = field.options.filter((option) => option.enabled || option.optionKey === value);
+    return (
+      <FormControl disabled={!field.enabled} required={field.required && field.enabled} fullWidth>
+        <InputLabel>{field.name}</InputLabel>
+        <Select
+          aria-label={field.name}
+          displayEmpty
+          label={field.name}
+          renderValue={(selected) => {
+            const selectedValue = String(selected ?? "");
+            if (!selectedValue) return <em>选择{field.name}</em>;
+            return (
+              options.find((option) => option.optionKey === selectedValue)?.label ?? selectedValue
+            );
+          }}
+          value={typeof value === "string" ? value : ""}
+          onChange={(event) => onChange(event.target.value || undefined)}
+        >
+          <MenuItem value="">
+            <em>选择{field.name}</em>
+          </MenuItem>
+          {options.map((option) => (
+            <MenuItem disabled={!option.enabled} key={option.optionKey} value={option.optionKey}>
+              {option.label}
+              {!option.enabled ? "（已停用）" : ""}
+            </MenuItem>
+          ))}
+        </Select>
+        {helper && <FormHelperText>{helper}</FormHelperText>}
+      </FormControl>
+    );
+  }
   return (
-    <NumberField.Root
-      className="field-stack"
+    <TextField
+      aria-label={label}
       disabled={!field.enabled}
-      min={0}
-      step={field.step ?? 1}
-      value={value ?? null}
-      onValueChange={(next) => onChange(next ?? undefined)}
-    >
-      <label className="field-label">
-        {label}
-        {field.enabled ? (field.required ? "（必填）" : "") : "（已停用）"}
-      </label>
-      <NumberField.Group className="number-field-group">
-        <NumberField.Decrement aria-label={`${label}减少`} className="step-button">
-          <span aria-hidden="true" className="i-lucide-minus" />
-        </NumberField.Decrement>
-        <NumberField.Input
-          aria-label={label}
-          className="number-input"
-          required={field.required && field.enabled}
-        />
-        <NumberField.Increment aria-label={`${label}增加`} className="step-button">
-          <span aria-hidden="true" className="i-lucide-plus" />
-        </NumberField.Increment>
-      </NumberField.Group>
-      {!field.enabled && <span className="field-hint">字段已停用，只保留历史值</span>}
-    </NumberField.Root>
-  );
-}
-
-function TextInputField({
-  field,
-  value,
-  onChange,
-}: {
-  field: RecordFieldDefinition;
-  value: string | undefined;
-  onChange: (value: string | undefined) => void;
-}) {
-  return (
-    <div className="field-stack">
-      <label className="field-label" htmlFor={`record-field-${field.id}`}>
-        {field.name}
-        {field.enabled ? (field.required ? "（必填）" : "") : "（已停用）"}
-      </label>
-      <input
-        aria-label={field.name}
-        className="text-input"
-        disabled={!field.enabled}
-        id={`record-field-${field.id}`}
-        required={field.required && field.enabled}
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value || undefined)}
-      />
-      {!field.enabled && <span className="field-hint">字段已停用，只保留历史值</span>}
-    </div>
-  );
-}
-
-function SelectField({
-  field,
-  value,
-  onChange,
-}: {
-  field: RecordFieldDefinition;
-  value: string | undefined;
-  onChange: (value: string | undefined) => void;
-}) {
-  const options = field.options.filter((option) => option.enabled || option.optionKey === value);
-  return (
-    <div className="field-stack">
-      <label className="field-label">
-        {field.name}
-        {field.enabled ? (field.required ? "（必填）" : "") : "（已停用）"}
-      </label>
-      <Select.Root
-        disabled={!field.enabled}
-        itemToStringLabel={(optionKey) =>
-          options.find((option) => option.optionKey === optionKey)?.label ?? String(optionKey)
+      fullWidth
+      helperText={helper}
+      inputMode={field.kind === "number" ? "decimal" : undefined}
+      label={label}
+      onChange={(event) => {
+        const next = event.target.value;
+        if (field.kind === "number") {
+          onChange(next === "" ? undefined : Number(next));
+        } else {
+          onChange(next || undefined);
         }
-        value={value ?? null}
-        onValueChange={(next) => onChange(next === null ? undefined : String(next))}
-      >
-        <Select.Trigger className="select-trigger" aria-label={field.name}>
-          <Select.Value className="select-value" placeholder={`选择${field.name}`} />
-          <Select.Icon>
-            <span aria-hidden="true" className="i-lucide-chevron-down" />
-          </Select.Icon>
-        </Select.Trigger>
-        <Select.Portal>
-          <Select.Positioner className="select-positioner" sideOffset={4}>
-            <Select.Popup className="select-popup">
-              <Select.List>
-                {options.map((option) => (
-                  <Select.Item
-                    className="select-item"
-                    disabled={!option.enabled}
-                    key={option.optionKey}
-                    value={option.optionKey}
-                  >
-                    <Select.ItemText>
-                      {option.label}
-                      {option.enabled ? "" : "（已停用）"}
-                    </Select.ItemText>
-                    <Select.ItemIndicator>
-                      <span aria-hidden="true" className="i-lucide-check" />
-                    </Select.ItemIndicator>
-                  </Select.Item>
-                ))}
-              </Select.List>
-            </Select.Popup>
-          </Select.Positioner>
-        </Select.Portal>
-      </Select.Root>
-      {!field.enabled && <span className="field-hint">字段已停用，只保留历史值</span>}
-    </div>
+      }}
+      required={field.required && field.enabled}
+      type={field.kind === "number" ? "text" : "text"}
+      value={value ?? ""}
+    />
   );
 }
 
@@ -244,29 +191,29 @@ function RecordTypePicker({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="field-stack">
-      <span className="field-label">记录类型</span>
-      <ToggleGroup
+    <FormControl component="fieldset" fullWidth>
+      <Typography component="legend" sx={{ mb: 1 }} variant="subtitle2">
+        记录类型
+      </Typography>
+      <ToggleButtonGroup
         aria-label="记录类型"
-        className="record-type-segments"
-        value={value ? [value] : []}
-        onValueChange={(next) => {
-          if (next[0]) onChange(String(next[0]));
+        exclusive
+        fullWidth
+        onChange={(_, next) => {
+          if (next) onChange(next);
         }}
+        sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}
+        value={value}
       >
         {recordTypes.map((definition) => (
-          <Toggle
-            className="record-type-segment"
-            key={definition.typeKey}
-            value={definition.typeKey}
-          >
-            <span aria-hidden="true" className={recordTypeIconClass(definition.icon)} />
-            <span>{definition.name}</span>
-          </Toggle>
+          <ToggleButton key={definition.typeKey} value={definition.typeKey}>
+            <RecordTypeIcon fontSize="small" sx={{ mr: 1 }} icon={definition.icon} />
+            {definition.name}
+          </ToggleButton>
         ))}
-      </ToggleGroup>
-      <span className="field-hint">左右滑动查看更多类型</span>
-    </div>
+      </ToggleButtonGroup>
+      {recordTypes.length === 0 && <FormHelperText>请先在设置中创建记录类型</FormHelperText>}
+    </FormControl>
   );
 }
 
@@ -286,43 +233,19 @@ export default function RecordEditor({
   );
   const snapshotDefinition = snapshot?.recordTypeSnapshot ?? record?.recordTypeSnapshot;
   const initialType =
-    snapshotDefinition?.typeKey ??
-    snapshot?.type ??
-    record?.type ??
-    availableTypes[0]?.typeKey ??
-    "";
+    snapshotDefinition?.typeKey ?? record?.type ?? availableTypes[0]?.typeKey ?? "";
   const [type, setType] = useState(initialType);
   const definition = snapshotDefinition ?? typeFor(recordTypes, type);
   const [recordTime, setRecordTime] = useState(
-    toLocalInput(
-      snapshot?.recordTime ??
-        record?.recordTime ??
-        snapshot?.occurredAt ??
-        record?.occurredAt ??
-        new Date().toISOString(),
-    ),
+    toLocalInput(record?.recordTime ?? snapshot?.recordTime ?? new Date().toISOString()),
   );
-  const [data, setData] = useState<RecordData>(() =>
-    initialData(snapshotDefinition ?? typeFor(recordTypes, initialType), record, snapshot),
-  );
-  const [remark, setRemark] = useState(
-    snapshot?.remark ??
-      record?.remark ??
-      (typeof snapshot?.data?.note === "string" ? snapshot.data.note : undefined) ??
-      (typeof record?.data?.note === "string" ? record.data.note : ""),
-  );
+  const [data, setData] = useState<RecordData>(() => initialData(definition, record, snapshot));
+  const [remark, setRemark] = useState(snapshot?.remark ?? record?.remark ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [flowStep, setFlowStep] = useState(flow ? flowStepFromLocation : 0);
-
   const editing = Boolean(record);
   const flowTypeStep = flow && !editing && flowStep === 0;
-  const versionsLabel = useMemo(() => {
-    if (!record) return "新增记录";
-    return snapshot
-      ? `编辑 v${snapshot.version}`
-      : `编辑 v${record.currentVersion ?? record.version}`;
-  }, [record, snapshot]);
 
   useEffect(() => {
     if (!flow || editing) return;
@@ -353,9 +276,8 @@ export default function RecordEditor({
       return;
     }
     if (window.history.state?.recordFlow) {
-      const currentState = window.history.state;
       window.history.pushState(
-        currentState ? { ...currentState, recordStep: "details" } : { recordStep: "details" },
+        { ...window.history.state, recordStep: "details" },
         "",
         flowStepUrl(1),
       );
@@ -365,12 +287,11 @@ export default function RecordEditor({
   }
 
   function retreatFlow(): void {
-    if (window.history.state?.recordFlow) {
-      window.history.back();
-      return;
+    if (window.history.state?.recordFlow) window.history.back();
+    else {
+      window.history.replaceState(window.history.state, "", flowStepUrl(0));
+      setFlowStep(0);
     }
-    window.history.replaceState(window.history.state, "", flowStepUrl(0));
-    setFlowStep(0);
   }
 
   async function save(): Promise<void> {
@@ -386,7 +307,7 @@ export default function RecordEditor({
             id: record.id,
             householdId: session.householdId,
             caregiverId: session.caregiverId,
-            expectedVersion: record.currentVersion ?? record.version,
+            expectedVersion: record.currentVersion,
             recordTime: fromLocalInput(recordTime),
             remark,
             fieldValues: data,
@@ -413,23 +334,24 @@ export default function RecordEditor({
   );
 
   return (
-    <form
-      className={`editor-form ${flow && !editing ? "record-flow-form" : ""}`}
+    <Box
+      component="form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (flowTypeStep) {
-          advanceFlow();
-          return;
-        }
-        void save();
+        if (flowTypeStep) advanceFlow();
+        else void save();
       }}
     >
-      <div className="editor-heading">
-        <div>
-          <p className="eyebrow">
-            {flow && !editing ? `第 ${flowStep + 1} 步 / 2` : versionsLabel}
-          </p>
-          <h2>
+      <Stack spacing={3}>
+        <Box>
+          <Typography color="text.secondary" variant="overline">
+            {flow && !editing
+              ? `第 ${flowStep + 1} 步 / 2`
+              : record
+                ? `编辑 v${record.currentVersion}`
+                : "新增记录"}
+          </Typography>
+          <Typography component="h2" variant="h5">
             {flow && !editing
               ? flowTypeStep
                 ? "选择记录类型"
@@ -437,148 +359,100 @@ export default function RecordEditor({
               : editing
                 ? `编辑${definition?.name ?? "记录"}`
                 : "新增记录"}
-          </h2>
+          </Typography>
           {flow && !editing && flowTypeStep && (
-            <p className="muted-text">先选择一种记录类型，再填写具体内容。</p>
+            <Typography color="text.secondary" sx={{ mt: 1 }}>
+              先选择一种记录类型，再填写具体内容。
+            </Typography>
           )}
-        </div>
-        {editing && <span className="version-badge">v{record?.version}</span>}
-      </div>
+        </Box>
 
-      {!editing && flowTypeStep && (
-        <RecordTypePicker recordTypes={availableTypes} value={type} onChange={changeType} />
-      )}
+        {!editing && flowTypeStep && (
+          <RecordTypePicker recordTypes={availableTypes} value={type} onChange={changeType} />
+        )}
 
-      {!editing && !flow && (
-        <Select.Root
-          itemToStringLabel={(key) => typeFor(availableTypes, String(key))?.name ?? String(key)}
-          value={type || null}
-          onValueChange={(next) => {
-            if (next !== null) changeType(String(next));
-          }}
-        >
-          <Select.Trigger className="select-trigger" aria-label="记录类型">
-            <Select.Value className="select-value" placeholder="选择记录类型" />
-            <Select.Icon>
-              <span aria-hidden="true" className="i-lucide-chevron-down" />
-            </Select.Icon>
-          </Select.Trigger>
-          <Select.Portal>
-            <Select.Positioner className="select-positioner" sideOffset={4}>
-              <Select.Popup className="select-popup">
-                <Select.List>
-                  {availableTypes.map((item) => (
-                    <Select.Item className="select-item" key={item.typeKey} value={item.typeKey}>
-                      <Select.ItemText>{item.name}</Select.ItemText>
-                      <Select.ItemIndicator>
-                        <span aria-hidden="true" className="i-lucide-check" />
-                      </Select.ItemIndicator>
-                    </Select.Item>
-                  ))}
-                </Select.List>
-              </Select.Popup>
-            </Select.Positioner>
-          </Select.Portal>
-        </Select.Root>
-      )}
+        {!editing && !flow && (
+          <FormControl fullWidth required>
+            <InputLabel>记录类型</InputLabel>
+            <Select
+              aria-label="记录类型"
+              label="记录类型"
+              value={type}
+              onChange={(event) => changeType(event.target.value)}
+            >
+              {availableTypes.map((item) => (
+                <MenuItem key={item.typeKey} value={item.typeKey}>
+                  {item.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        )}
 
-      {!flowTypeStep && (
-        <>
-          <div className="field-stack">
-            <label className="field-label" htmlFor="record-time">
-              记录时间
-            </label>
-            <div className="date-input-wrap">
-              <span aria-hidden="true" className="i-lucide-calendar-clock date-input-icon" />
-              <input
-                className="text-input date-input"
-                id="record-time"
-                required
-                type="datetime-local"
-                value={recordTime}
-                onChange={(event) => setRecordTime(event.target.value)}
-              />
-            </div>
-            <span className="field-hint">默认当前时间，可修改为补记时间</span>
-          </div>
-
-          {visibleFields && visibleFields.length > 0 && (
-            <div className="form-grid record-fields-grid">
-              {visibleFields.map((field) => {
-                if (field.kind === "number") {
-                  return (
-                    <NumberInputField
-                      field={field}
-                      key={field.id}
-                      value={data[field.fieldKey] as number | undefined}
-                      onChange={(value) => setValue(field.fieldKey, value)}
-                    />
-                  );
-                }
-                if (field.kind === "text") {
-                  return (
-                    <TextInputField
-                      field={field}
-                      key={field.id}
-                      value={data[field.fieldKey] as string | undefined}
-                      onChange={(value) => setValue(field.fieldKey, value)}
-                    />
-                  );
-                }
-                return (
-                  <SelectField
+        {!flowTypeStep && (
+          <>
+            <TextField
+              fullWidth
+              helperText="默认当前时间，可修改为补记时间"
+              label="记录时间"
+              required
+              type="datetime-local"
+              value={recordTime}
+              onChange={(event) => setRecordTime(event.target.value)}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            {visibleFields && visibleFields.length > 0 && (
+              <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { sm: "repeat(2, 1fr)" } }}>
+                {visibleFields.map((field) => (
+                  <FieldInput
                     field={field}
                     key={field.id}
-                    value={data[field.fieldKey] as string | undefined}
+                    value={data[field.fieldKey]}
                     onChange={(value) => setValue(field.fieldKey, value)}
                   />
-                );
-              })}
-            </div>
-          )}
-
-          <div className="field-stack">
-            <label className="field-label" htmlFor="record-remark">
-              备注（可选）
-            </label>
-            <textarea
-              aria-label="备注（可选）"
-              className="text-input note-input"
-              id="record-remark"
+                ))}
+              </Box>
+            )}
+            <TextField
+              fullWidth
+              label="备注（可选）"
+              multiline
+              minRows={3}
               placeholder="补充当时的情况，方便家人理解"
               value={remark}
               onChange={(event) => setRemark(event.target.value)}
             />
-          </div>
-        </>
-      )}
-
-      {error && (
-        <p className="error-message" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div className={`editor-actions ${flow && !editing ? "record-flow-actions" : ""}`}>
-        {flow && !editing && flowStep === 1 ? (
-          <Button className="secondary-button" type="button" onClick={retreatFlow}>
-            <span aria-hidden="true" className="i-lucide-arrow-left" />
-            上一步
-          </Button>
-        ) : (
-          <Button className="secondary-button" type="button" onClick={onCancel}>
-            <span aria-hidden="true" className="i-lucide-arrow-left" />
-            {flow && !editing ? "返回时间线" : "取消"}
-          </Button>
+          </>
         )}
-        <Button className="primary-button" disabled={saving || !type} type="submit">
-          {flowTypeStep ? "下一步" : saving ? "保存中…" : "保存"}
-          <span
-            aria-hidden="true"
-            className={flowTypeStep ? "i-lucide-arrow-right" : "i-lucide-check"}
-          />
-        </Button>
-      </div>
-    </form>
+
+        {error && (
+          <Alert severity="error" role="alert">
+            {error}
+          </Alert>
+        )}
+
+        <Stack direction="row" spacing={2} sx={{ justifyContent: "space-between" }}>
+          <Button
+            startIcon={<ArrowBackIcon />}
+            onClick={flow && !editing && flowStep === 1 ? retreatFlow : onCancel}
+            type="button"
+          >
+            {flow && !editing && flowStep === 1
+              ? "上一步"
+              : flow && !editing
+                ? "返回时间线"
+                : "取消"}
+          </Button>
+          <Button
+            disabled={saving || (flowTypeStep && !type)}
+            endIcon={flowTypeStep ? <ArrowForwardIcon /> : <CheckIcon />}
+            variant="contained"
+            type="submit"
+          >
+            {flowTypeStep ? "下一步" : saving ? "保存中…" : "保存"}
+          </Button>
+        </Stack>
+      </Stack>
+    </Box>
   );
 }
