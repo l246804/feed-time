@@ -20,7 +20,7 @@ afterAll(async () => {
   await stopServer(testServer.server);
 });
 
-describe("家庭配置与字典", () => {
+describe("家庭配置与旧全局字典", () => {
   it("服务端统一维护步进、聚合窗口、排序和默认值", async () => {
     const initial = await getJson(testServer.base, `/api/config?householdId=${householdId}`);
     expect(initial.status).toBe(200);
@@ -62,50 +62,53 @@ describe("家庭配置与字典", () => {
     expect(updated.data.config.waterDefaultMl).toBe(10);
     expect(updated.data.config.groupWindowMinutes).toBe(8);
 
-    const added = await postJson(testServer.base, "/api/dictionary", {
+    const medicineItem = await postJson(testServer.base, "/api/dictionary", {
       householdId,
       kind: "special_event",
       itemKey: "medicine",
       label: "用药",
       sortOrder: 0,
     });
-    expect(added.status).toBe(200);
-    expect(added.data.item.sortOrder).toBe(0);
+    expect(medicineItem.status).toBe(200);
+    expect(medicineItem.data.item.sortOrder).toBe(0);
 
-    const setDefault = await sendJson(
+    const defaultResponse = await sendJson(
       testServer.base,
-      `/api/dictionary/${added.data.item.id}`,
+      `/api/dictionary/${medicineItem.data.item.id}`,
       { householdId, isDefault: true },
       "PATCH",
     );
-    expect(setDefault.status).toBe(200);
-    const dictionary = await getJson(testServer.base, `/api/dictionary?householdId=${householdId}`);
+    expect(defaultResponse.status).toBe(200);
+    const dictionaryConfig = await getJson(
+      testServer.base,
+      `/api/dictionary?householdId=${householdId}`,
+    );
     expect(
-      dictionary.data.dictionaries.special_event.find(
+      dictionaryConfig.data.dictionaries.special_event.find(
         (item: { isDefault: boolean }) => item.isDefault,
       ).itemKey,
     ).toBe("medicine");
 
-    const another = await postJson(testServer.base, "/api/dictionary", {
+    const appointmentItem = await postJson(testServer.base, "/api/dictionary", {
       householdId,
       kind: "special_event",
       itemKey: "appointment",
       label: "就医",
       sortOrder: 1,
     });
-    const disabled = await sendJson(
+    const disabledAppointment = await sendJson(
       testServer.base,
-      `/api/dictionary/${another.data.item.id}`,
+      `/api/dictionary/${appointmentItem.data.item.id}`,
       { householdId, enabled: false },
       "PATCH",
     );
-    expect(disabled.status).toBe(200);
-    const remove = await sendJson(
+    expect(disabledAppointment.status).toBe(200);
+    const deletedMedicine = await sendJson(
       testServer.base,
-      `/api/dictionary/${added.data.item.id}?householdId=${householdId}`,
+      `/api/dictionary/${medicineItem.data.item.id}?householdId=${householdId}`,
       undefined,
       "DELETE",
     );
-    expect(remove.status).toBe(200);
+    expect(deletedMedicine.status).toBe(200);
   });
 });
