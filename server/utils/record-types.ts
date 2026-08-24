@@ -656,6 +656,32 @@ async function rewriteRecordFieldOptionOrder(
   }
 }
 
+async function ensureFieldNameAvailable(
+  db: AppDatabase,
+  recordTypeId: string,
+  name: string,
+  exceptId?: string,
+): Promise<void> {
+  const duplicate =
+    exceptId === undefined
+      ? rowsOf<{ id: string }>(
+          await db.sql`
+            SELECT id FROM record_field_definition
+            WHERE record_type_id = ${recordTypeId} AND name = ${name}
+            LIMIT 1
+          `,
+        )[0]
+      : rowsOf<{ id: string }>(
+          await db.sql`
+            SELECT id FROM record_field_definition
+            WHERE record_type_id = ${recordTypeId} AND name = ${name} AND id <> ${exceptId}
+            LIMIT 1
+          `,
+        )[0];
+  if (duplicate)
+    throw createError({ statusCode: 400, statusMessage: "同一记录类型内字段名称不能重复" });
+}
+
 async function getOwnedField(householdId: string, id: string): Promise<OwnedFieldRow> {
   const existing = rowsOf<OwnedFieldRow>(
     await getDb().sql`
@@ -718,6 +744,7 @@ export async function createRecordField(
   const field = normalizeFieldInput(input);
   const now = new Date().toISOString();
   await withTransaction(async (db) => {
+    await ensureFieldNameAvailable(db, recordTypeId, field.name);
     const sortOrder =
       rowsOf<{ next_order: number }>(
         await db.sql`
@@ -808,6 +835,7 @@ export async function updateRecordField(
   const kindChanged = field.kind !== existing.kind;
   const now = new Date().toISOString();
   await withTransaction(async (db) => {
+    await ensureFieldNameAvailable(db, existing.record_type_id, field.name, id);
     if (kindChanged) {
       await db.sql`DELETE FROM record_field_definition WHERE id = ${id}`;
       await insertNormalizedField(db, existing.record_type_id, field, existing.sort_order, now);

@@ -63,6 +63,22 @@ describe("记录字段和字典选项生命周期 API", () => {
     expect(extra.status).toBe(200);
     const extraField = extra.data.recordType.fields.at(-1);
 
+    const duplicateCreate = await postJson(testServer.base, "/api/record-fields", {
+      householdId,
+      recordTypeId: type.id,
+      name: "剂量",
+      kind: "text",
+    });
+    expect(duplicateCreate.status).toBe(400);
+
+    const duplicateUpdate = await sendJson(
+      testServer.base,
+      `/api/record-fields/${textField.id}`,
+      { householdId, name: "剂量" },
+      "PATCH",
+    );
+    expect(duplicateUpdate.status).toBe(400);
+
     const editedText = await sendJson(
       testServer.base,
       `/api/record-fields/${textField.id}`,
