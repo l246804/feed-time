@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0006
+---
+
 # React UI 组件优先与 UnoCSS 样式基线
 
 React 前端优先直接使用 Base UI (`@base-ui/react`) 和原生语义 HTML；凡是组件库已经覆盖的交互，不重复实现同类自定义组件或交互逻辑。自定义 React 组件只用于记录时间线、记录组、记录编辑器等产品领域组合，或补足 Base UI 未覆盖的明确能力；自定义样式只用于产品布局、主题、间距和视觉状态，不重新实现弹层定位、焦点管理、键盘导航、Drawer/Dialog 等组件行为。
