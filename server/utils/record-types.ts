@@ -12,6 +12,7 @@ import {
 
 export const RECORD_FIELD_KINDS = ["number", "text", "dictionary"] as const;
 export type RecordFieldKind = (typeof RECORD_FIELD_KINDS)[number];
+export const DEFAULT_RECORD_TYPE_ICON = "favorite";
 
 export interface RecordFieldOption {
   id: string;
@@ -30,7 +31,7 @@ export interface RecordFieldDefinition {
   required: boolean;
   unit?: string;
   step?: number;
-  defaultValue?: string | number;
+  defaultValue?: number;
   sortOrder: number;
   enabled: boolean;
   options: RecordFieldOption[];
@@ -85,7 +86,7 @@ interface NormalizedFieldInput {
   required: boolean;
   unit?: string;
   step?: number;
-  defaultValue?: string | number;
+  defaultValue?: number;
   options: NormalizedOptionInput[];
 }
 
@@ -96,22 +97,62 @@ interface NormalizedOptionInput {
   isDefault: boolean;
 }
 
+interface PersistedOptionInput {
+  optionKey: string;
+  label: string;
+  enabled: boolean;
+  isDefault: boolean;
+}
+
 function rowsOf<T>(result: unknown): T[] {
   const rows = (result as { rows?: T[] } | undefined)?.rows;
   return Array.isArray(rows) ? rows : [];
+}
+
+function persistedOptions(options: NormalizedOptionInput[]): PersistedOptionInput[] {
+  return options.map((option) => ({
+    ...option,
+    optionKey: option.optionKey ?? generatedKey("option"),
+  }));
+}
+
+function persistedDefaultValue(
+  defaultValue: number | undefined,
+  options: PersistedOptionInput[],
+): string | null {
+  const defaultOption = options.find((option) => option.isDefault);
+  return defaultOption?.optionKey ?? (defaultValue === undefined ? null : String(defaultValue));
+}
+
+async function insertRecordFieldOptions(
+  db: AppDatabase,
+  recordFieldId: string,
+  options: PersistedOptionInput[],
+  defaultValue: string | null,
+  now: string,
+): Promise<void> {
+  for (const [optionOrder, option] of options.entries()) {
+    await db.sql`
+      INSERT INTO record_field_option
+        (id, record_field_id, option_key, label, sort_order, enabled, is_default,
+         created_at, updated_at)
+      VALUES (
+        ${randomUUID()}, ${recordFieldId}, ${option.optionKey}, ${option.label}, ${optionOrder},
+        ${option.enabled ? 1 : 0},
+        ${option.isDefault || option.optionKey === defaultValue ? 1 : 0}, ${now}, ${now}
+      )
+    `;
+  }
 }
 
 function generatedKey(prefix: "type" | "field" | "option"): string {
   return `${prefix}_${randomUUID().replaceAll("-", "")}`;
 }
 
-function parseDefaultValue(row: FieldRow): string | number | undefined {
-  if (row.default_value === null) return undefined;
-  if (row.kind === "number") {
-    const value = Number(row.default_value);
-    return Number.isFinite(value) ? value : undefined;
-  }
-  return row.default_value;
+function parseDefaultValue(row: FieldRow): number | undefined {
+  if (row.default_value === null || row.kind !== "number") return undefined;
+  const value = Number(row.default_value);
+  return Number.isFinite(value) ? value : undefined;
 }
 
 async function readRecordTypes(
@@ -277,9 +318,8 @@ function normalizeDefaultValue(
   value: unknown,
   kind: RecordFieldKind,
   step: number | undefined,
-  options: NormalizedOptionInput[],
   fieldName: string,
-): string | number | undefined {
+): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   if (kind === "number") {
     const numberValue = optionalNonNegativeNumber(value, `${fieldName}默认值`);
@@ -292,17 +332,7 @@ function normalizeDefaultValue(
     }
     return numberValue;
   }
-  const textValue = requireText(value, `${fieldName}默认值`);
-  if (kind === "dictionary") {
-    const matching = options.find(
-      (option) => option.optionKey === textValue || option.label === textValue,
-    );
-    if (!matching) {
-      throw createError({ statusCode: 400, statusMessage: `${fieldName}默认值必须是有效字典选项` });
-    }
-    return matching.optionKey ?? matching.label;
-  }
-  return textValue;
+  throw createError({ statusCode: 400, statusMessage: `只有数值字段可以配置默认值：${fieldName}` });
 }
 
 function normalizeFieldInput(value: unknown): NormalizedFieldInput {
@@ -313,7 +343,7 @@ function normalizeFieldInput(value: unknown): NormalizedFieldInput {
   const unit = kind === "number" ? optionalText(input.unit, "数值单位") : undefined;
   const step = kind === "number" ? (positiveNumber(input.step, "数值步进") ?? 1) : undefined;
   const options = kind === "dictionary" ? normalizeOptions(input.options, name) : [];
-  const defaultValue = normalizeDefaultValue(input.defaultValue, kind, step, options, name);
+  const defaultValue = normalizeDefaultValue(input.defaultValue, kind, step, name);
   return {
     name,
     kind,
@@ -354,7 +384,7 @@ export async function createRecordType(
 ): Promise<RecordTypeDefinition> {
   await ensureHouseholdRecordTypes(householdId);
   const name = validateRecordTypeName(input.name);
-  const icon = optionalText(input.icon, "记录类型图标") ?? "notebook-pen";
+  const icon = optionalText(input.icon, "记录类型图标") ?? DEFAULT_RECORD_TYPE_ICON;
   const fields = normalizeFields(input.fields);
   const typeKey = generatedKey("type");
   const now = new Date().toISOString();
@@ -375,6 +405,8 @@ export async function createRecordType(
     for (const [fieldOrder, field] of fields.entries()) {
       const fieldId = randomUUID();
       const fieldKey = generatedKey("field");
+      const options = persistedOptions(field.options);
+      const defaultValue = persistedDefaultValue(field.defaultValue, options);
       await db.sql`
         INSERT INTO record_field_definition
           (id, record_type_id, field_key, name, kind, required, unit, step, default_value,
@@ -382,28 +414,11 @@ export async function createRecordType(
         VALUES (
           ${fieldId}, ${typeId}, ${fieldKey}, ${field.name}, ${field.kind},
           ${field.required ? 1 : 0}, ${field.unit ?? null}, ${field.step ?? null},
-          ${field.defaultValue === undefined ? null : String(field.defaultValue)},
+          ${defaultValue},
           ${fieldOrder}, 1, ${now}, ${now}
         )
       `;
-      for (const [optionOrder, option] of field.options.entries()) {
-        const optionKey = option.optionKey ?? generatedKey("option");
-        await db.sql`
-          INSERT INTO record_field_option
-            (id, record_field_id, option_key, label, sort_order, enabled, is_default,
-             created_at, updated_at)
-          VALUES (
-            ${randomUUID()}, ${fieldId}, ${optionKey}, ${option.label}, ${optionOrder},
-            ${option.enabled ? 1 : 0}, ${
-              option.isDefault ||
-              field.defaultValue === option.label ||
-              field.defaultValue === optionKey
-                ? 1
-                : 0
-            }, ${now}, ${now}
-          )
-        `;
-      }
+      await insertRecordFieldOptions(db, fieldId, options, defaultValue, now);
     }
   });
   const created = await getRecordType(householdId, typeKey);
@@ -583,24 +598,11 @@ async function insertNormalizedField(
   sortOrder: number,
   now: string,
   fieldKey = generatedKey("field"),
+  enabled = true,
 ): Promise<string> {
   const fieldId = randomUUID();
-  const persistedOptions = field.options.map((option) => ({
-    ...option,
-    optionKey: option.optionKey ?? generatedKey("option"),
-  }));
-  const defaultOption =
-    field.kind === "dictionary"
-      ? persistedOptions.find(
-          (option) =>
-            option.isDefault ||
-            option.optionKey === field.defaultValue ||
-            option.label === field.defaultValue,
-        )
-      : undefined;
-  const persistedDefault =
-    defaultOption?.optionKey ??
-    (field.defaultValue === undefined ? null : String(field.defaultValue));
+  const options = persistedOptions(field.options);
+  const defaultValue = persistedDefaultValue(field.defaultValue, options);
   await db.sql`
     INSERT INTO record_field_definition
       (id, record_type_id, field_key, name, kind, required, unit, step, default_value,
@@ -608,21 +610,10 @@ async function insertNormalizedField(
     VALUES (
       ${fieldId}, ${recordTypeId}, ${fieldKey}, ${field.name}, ${field.kind},
       ${field.required ? 1 : 0}, ${field.unit ?? null}, ${field.step ?? null},
-      ${persistedDefault}, ${sortOrder}, 1, ${now}, ${now}
+      ${defaultValue}, ${sortOrder}, ${enabled ? 1 : 0}, ${now}, ${now}
     )
   `;
-  for (const [optionOrder, option] of persistedOptions.entries()) {
-    await db.sql`
-      INSERT INTO record_field_option
-        (id, record_field_id, option_key, label, sort_order, enabled, is_default,
-         created_at, updated_at)
-      VALUES (
-        ${randomUUID()}, ${fieldId}, ${option.optionKey}, ${option.label}, ${optionOrder},
-        ${option.enabled ? 1 : 0},
-        ${option.isDefault || option.optionKey === persistedDefault ? 1 : 0}, ${now}, ${now}
-      )
-    `;
-  }
+  await insertRecordFieldOptions(db, fieldId, options, defaultValue, now);
   return fieldId;
 }
 
@@ -838,25 +829,19 @@ export async function updateRecordField(
     await ensureFieldNameAvailable(db, existing.record_type_id, field.name, id);
     if (kindChanged) {
       await db.sql`DELETE FROM record_field_definition WHERE id = ${id}`;
-      await insertNormalizedField(db, existing.record_type_id, field, existing.sort_order, now);
+      await insertNormalizedField(
+        db,
+        existing.record_type_id,
+        field,
+        existing.sort_order,
+        now,
+        generatedKey("field"),
+        existing.enabled === 1,
+      );
       return;
     }
-    const persistedOptions = field.options.map((option) => ({
-      ...option,
-      optionKey: option.optionKey ?? generatedKey("option"),
-    }));
-    const defaultOption =
-      field.kind === "dictionary"
-        ? persistedOptions.find(
-            (option) =>
-              option.isDefault ||
-              option.optionKey === field.defaultValue ||
-              option.label === field.defaultValue,
-          )
-        : undefined;
-    const persistedDefault =
-      defaultOption?.optionKey ??
-      (field.defaultValue === undefined ? null : String(field.defaultValue));
+    const options = persistedOptions(field.options);
+    const persistedDefault = persistedDefaultValue(field.defaultValue, options);
     await db.sql`
       UPDATE record_field_definition
       SET name = ${field.name}, kind = ${field.kind}, required = ${field.required ? 1 : 0},
@@ -867,18 +852,7 @@ export async function updateRecordField(
     `;
     if (hasDefinedInput(input, "options")) {
       await db.sql`DELETE FROM record_field_option WHERE record_field_id = ${id}`;
-      for (const [optionOrder, option] of persistedOptions.entries()) {
-        await db.sql`
-          INSERT INTO record_field_option
-            (id, record_field_id, option_key, label, sort_order, enabled, is_default,
-             created_at, updated_at)
-          VALUES (
-            ${randomUUID()}, ${id}, ${option.optionKey}, ${option.label}, ${optionOrder},
-            ${option.enabled ? 1 : 0},
-            ${option.isDefault || option.optionKey === persistedDefault ? 1 : 0}, ${now}, ${now}
-          )
-        `;
-      }
+      await insertRecordFieldOptions(db, id, options, persistedDefault, now);
     }
   });
   const updated = await getRecordType(householdId, existing.type_key);
@@ -1212,7 +1186,6 @@ export async function validateConfiguredRecordData(input: {
   const result: Record<string, string | number> = {};
   const remark = optionalText(raw.remark, "备注");
   if (remark !== undefined) result.remark = remark;
-  let populatedFields = 0;
   for (const field of definition.fields) {
     const value = raw[field.fieldKey];
     if (isEmpty(value)) {
@@ -1264,17 +1237,12 @@ export async function validateConfiguredRecordData(input: {
             includesHistoricalValue(input.historicalValues, field.fieldKey, value))
         ) {
           result[field.fieldKey] = value;
-          populatedFields += 1;
           continue;
         }
         throw createError({ statusCode: 400, statusMessage: `${field.name}不是有效的字典项` });
       }
       result[field.fieldKey] = option.optionKey;
     }
-    populatedFields += 1;
-  }
-  if (definition.fields.some((field) => field.enabled) && populatedFields === 0) {
-    throw createError({ statusCode: 400, statusMessage: "至少填写一个记录字段" });
   }
   return result;
 }

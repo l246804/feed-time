@@ -24,7 +24,7 @@ const recordTypes: RecordTypeDefinition[] = [
     id: "medicine-id",
     typeKey: "medicine",
     name: "用药",
-    icon: "notebook-pen",
+    icon: "favorite",
     sortOrder: 0,
     enabled: true,
     fields: [
@@ -121,7 +121,7 @@ describe("动态记录设置", () => {
       id: "sleep-id",
       typeKey: "sleep",
       name: "睡眠",
-      icon: "moon",
+      icon: "bedtime",
       sortOrder: 1,
       enabled: true,
       fields: [],

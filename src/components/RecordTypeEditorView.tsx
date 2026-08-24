@@ -46,10 +46,10 @@ import RecordTypeIcon, { RECORD_TYPE_ICON_OPTIONS } from "./RecordTypeIcon";
 interface DraftField {
   id: string;
   name: string;
-  kind: RecordFieldKind;
+  kind: RecordFieldKind | "";
   required: boolean;
   unit: string;
-  step: number;
+  step: string;
   defaultValue: string;
   optionsText: string;
 }
@@ -64,10 +64,10 @@ function newDraftField(index: number): DraftField {
   return {
     id: `draft-field-${index}-${Date.now()}`,
     name: "",
-    kind: "number",
+    kind: "",
     required: false,
     unit: "",
-    step: 1,
+    step: "",
     defaultValue: "",
     optionsText: "",
   };
@@ -80,8 +80,9 @@ function draftFieldsFromDefinition(recordType: RecordTypeDefinition): DraftField
     kind: field.kind,
     required: field.required,
     unit: field.unit ?? "",
-    step: field.step ?? 1,
-    defaultValue: field.defaultValue === undefined ? "" : String(field.defaultValue),
+    step: field.step === undefined ? "" : String(field.step),
+    defaultValue:
+      field.kind === "number" && field.defaultValue !== undefined ? String(field.defaultValue) : "",
     optionsText: field.options.map((option) => option.label).join("\n"),
   }));
 }
@@ -109,7 +110,7 @@ export default function RecordTypeEditorView({
   const [currentRecordType, setCurrentRecordType] = useState(recordType);
   const editing = currentRecordType !== undefined;
   const [name, setName] = useState(recordType?.name ?? "");
-  const [icon, setIcon] = useState(recordType?.icon ?? "favorite");
+  const [icon, setIcon] = useState(recordType?.icon ?? "");
   const [fields, setFields] = useState<DraftField[]>(
     recordType ? draftFieldsFromDefinition(recordType) : [],
   );
@@ -125,7 +126,7 @@ export default function RecordTypeEditorView({
   useEffect(() => {
     setCurrentRecordType(recordType);
     setName(recordType?.name ?? "");
-    setIcon(recordType?.icon ?? "favorite");
+    setIcon(recordType?.icon ?? "");
     setFields(recordType ? draftFieldsFromDefinition(recordType) : []);
     setError("");
   }, [recordType]);
@@ -136,14 +137,17 @@ export default function RecordTypeEditorView({
     );
   }
 
-  function handleKindChange(id: string, event: SelectChangeEvent<RecordFieldKind>): void {
-    const kind = event.target.value as RecordFieldKind;
-    updateField(id, { kind, defaultValue: "", optionsText: kind === "dictionary" ? "" : "" });
+  function handleKindChange(id: string, event: SelectChangeEvent<RecordFieldKind | "">): void {
+    const kind = event.target.value as RecordFieldKind | "";
+    updateField(id, { kind, defaultValue: "", optionsText: "" });
   }
 
   async function saveFieldDraft(draft: RecordFieldDraft): Promise<void> {
     if (!currentRecordType) return;
-    const payload = fieldDraftPayload(draft);
+    const payload = fieldDraftPayload(
+      draft,
+      fieldDialog?.field?.kind === "dictionary" && draft.kind === "dictionary",
+    );
     const updated = fieldDialog?.field
       ? await updateRecordField(session.householdId, fieldDialog.field.id, payload)
       : await createRecordField(session.householdId, {
@@ -203,6 +207,11 @@ export default function RecordTypeEditorView({
         setError("请填写每个字段的名称");
         return;
       }
+      const emptyKind = fields.find((field) => !field.kind);
+      if (emptyKind) {
+        setError(`${emptyKind.name || "字段"}请选择字段类型`);
+        return;
+      }
       const emptyDictionary = fields.find(
         (field) => field.kind === "dictionary" && dictionaryOptions(field.optionsText).length === 0,
       );
@@ -213,7 +222,8 @@ export default function RecordTypeEditorView({
       const invalidNumber = fields.find(
         (field) =>
           field.kind === "number" &&
-          (field.step <= 0 ||
+          ((field.step.trim() !== "" &&
+            (Number(field.step) <= 0 || !Number.isFinite(Number(field.step)))) ||
             (field.defaultValue.trim() !== "" &&
               (!Number.isFinite(Number(field.defaultValue)) || Number(field.defaultValue) < 0))),
       );
@@ -238,33 +248,30 @@ export default function RecordTypeEditorView({
       const saved = editing
         ? await updateRecordType(session.householdId, currentRecordType?.id ?? "", {
             name: trimmedName,
-            icon,
+            ...(icon ? { icon } : {}),
           })
         : await createRecordType(session.householdId, {
             name: trimmedName,
-            icon,
+            ...(icon ? { icon } : {}),
             fields: fields.map((field) => ({
               name: field.name.trim(),
-              kind: field.kind,
+              kind: field.kind as RecordFieldKind,
               required: field.required,
               ...(field.kind === "number"
                 ? {
                     unit: field.unit.trim() || undefined,
-                    step: field.step,
+                    ...(field.step.trim() === "" ? {} : { step: Number(field.step) }),
                     ...(field.defaultValue.trim() === ""
                       ? {}
                       : { defaultValue: Number(field.defaultValue) }),
                   }
                 : {}),
-              ...(field.kind === "text" && field.defaultValue.trim() !== ""
-                ? { defaultValue: field.defaultValue.trim() }
-                : {}),
               ...(field.kind === "dictionary"
                 ? {
-                    options: dictionaryOptions(field.optionsText),
-                    ...(field.defaultValue.trim() === ""
-                      ? {}
-                      : { defaultValue: field.defaultValue.trim() }),
+                    options: dictionaryOptions(field.optionsText).map((label) => ({
+                      label,
+                      ...(label === field.defaultValue.trim() ? { isDefault: true } : {}),
+                    })),
                   }
                 : {}),
             })),
@@ -340,12 +347,13 @@ export default function RecordTypeEditorView({
                         sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1 }}
                       >
                         <RecordTypeIcon icon={String(value)} fontSize="small" />
-                        <span>{selected?.label ?? "Material 图标"}</span>
+                        <span>{selected?.label ?? "使用服务端默认图标"}</span>
                       </Stack>
                     );
                   }}
                   value={icon}
                 >
+                  {!editing && <MenuItem value="">使用服务端默认图标</MenuItem>}
                   {RECORD_TYPE_ICON_OPTIONS.map((option) => (
                     <MenuItem key={option.value} value={option.value}>
                       <Stack
@@ -407,7 +415,9 @@ export default function RecordTypeEditorView({
                         {index + 1}. {field.name} ·{" "}
                         {fieldKindOptions.find((item) => item.value === field.kind)?.label}
                         {field.required ? " · 必填" : ""}
-                        {field.defaultValue === undefined ? "" : ` · 默认 ${field.defaultValue}`}
+                        {field.kind === "number" && field.defaultValue !== undefined
+                          ? ` · 默认 ${field.defaultValue}`
+                          : ""}
                       </Typography>
                       <Stack direction="row" spacing={0.25}>
                         <Button
@@ -537,6 +547,7 @@ export default function RecordTypeEditorView({
                             onChange={(event) => handleKindChange(field.id, event)}
                             value={field.kind}
                           >
+                            <MenuItem value="">请选择字段类型</MenuItem>
                             {fieldKindOptions.map((option) => (
                               <MenuItem key={option.value} value={option.value}>
                                 {option.label}
@@ -567,7 +578,7 @@ export default function RecordTypeEditorView({
                             fullWidth
                             label="每次增减"
                             onChange={(event) =>
-                              updateField(field.id, { step: Number(event.target.value) || 1 })
+                              updateField(field.id, { step: event.target.value })
                             }
                             type="number"
                             slotProps={{ htmlInput: { min: 0.01, step: "any" } }}
@@ -576,14 +587,14 @@ export default function RecordTypeEditorView({
                         </Box>
                       )}
 
-                      {field.kind !== "dictionary" && (
+                      {field.kind === "number" && (
                         <TextField
                           fullWidth
                           label="默认值（可选）"
                           onChange={(event) =>
                             updateField(field.id, { defaultValue: event.target.value })
                           }
-                          type={field.kind === "number" ? "number" : "text"}
+                          type="number"
                           value={field.defaultValue}
                         />
                       )}

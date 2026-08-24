@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render as testingRender, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import AppThemeProvider from "../AppThemeProvider";
 import RecordEditor from "./RecordEditor";
-import type { RecordItem, RecordTypeDefinition, Session } from "../types/app";
+import type { RecordItem, RecordSnapshot, RecordTypeDefinition, Session } from "../types/app";
 
 afterEach(() => {
   cleanup();
   window.history.replaceState({}, "", "/");
 });
+
+function render(ui: ReactElement) {
+  return testingRender(ui, { wrapper: AppThemeProvider });
+}
 
 const session: Session = {
   householdId: "household",
@@ -23,7 +29,7 @@ const recordTypes: RecordTypeDefinition[] = [
     id: "formula",
     typeKey: "formula",
     name: "奶粉",
-    icon: "milk",
+    icon: "local-drink",
     sortOrder: 0,
     enabled: true,
     fields: [
@@ -46,7 +52,7 @@ const recordTypes: RecordTypeDefinition[] = [
     id: "water",
     typeKey: "water",
     name: "喝水",
-    icon: "glass-water",
+    icon: "water-drop",
     sortOrder: 1,
     enabled: true,
     fields: [
@@ -69,7 +75,7 @@ const recordTypes: RecordTypeDefinition[] = [
     id: "diaper",
     typeKey: "diaper",
     name: "尿布",
-    icon: "package",
+    icon: "inventory-2",
     sortOrder: 2,
     enabled: true,
     fields: [
@@ -79,7 +85,6 @@ const recordTypes: RecordTypeDefinition[] = [
         name: "小便量",
         kind: "dictionary",
         required: false,
-        defaultValue: "medium",
         sortOrder: 0,
         enabled: true,
         options: [
@@ -104,7 +109,7 @@ describe("记录编辑器", () => {
         id: "medicine",
         typeKey: "medicine",
         name: "用药",
-        icon: "pill",
+        icon: "medication",
         sortOrder: 0,
         enabled: true,
         fields: [
@@ -214,7 +219,7 @@ describe("记录编辑器", () => {
         id: "medicine",
         typeKey: "medicine",
         name: "用药",
-        icon: "pill",
+        icon: "medication",
         sortOrder: 0,
         enabled: true,
         fields: [
@@ -311,6 +316,8 @@ describe("记录编辑器", () => {
       babyId: "baby",
       caregiverId: "caregiver",
       caregiverNickname: "妈妈",
+      updatedBy: "caregiver",
+      updatedByNickname: "妈妈",
       type: "formula",
       recordTime: "2026-08-23T08:00:00.000Z",
       remark: "历史记录",
@@ -335,5 +342,50 @@ describe("记录编辑器", () => {
       false,
     );
     expect(screen.queryByText("字段已停用，只保留历史值")).toBeNull();
+  });
+
+  it("以历史版本编辑时预填历史版本的记录时间", () => {
+    const record: RecordItem = {
+      id: "record",
+      householdId: "household",
+      babyId: "baby",
+      caregiverId: "caregiver",
+      caregiverNickname: "妈妈",
+      updatedBy: "caregiver",
+      updatedByNickname: "妈妈",
+      type: "formula",
+      recordTime: "2026-08-23T08:00:00.000Z",
+      remark: "当前记录",
+      fieldValues: { amountMl: 60 },
+      recordTypeSnapshot: recordTypes[0],
+      status: "active",
+      currentVersion: 2,
+      updatedAt: "2026-08-23T08:00:00.000Z",
+    };
+    const snapshot: RecordSnapshot = {
+      id: "revision-1",
+      recordId: record.id,
+      version: 1,
+      type: record.type,
+      recordTime: "2026-08-23T07:55:00.000Z",
+      remark: "历史记录",
+      fieldValues: { amountMl: 55 },
+      recordTypeSnapshot: recordTypes[0],
+    };
+    render(
+      <RecordEditor
+        babyId={record.babyId}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        record={record}
+        recordTypes={recordTypes}
+        session={session}
+        snapshot={snapshot}
+      />,
+    );
+
+    expect(screen.getByRole("spinbutton", { name: "Minutes" }).getAttribute("aria-valuenow")).toBe(
+      "55",
+    );
   });
 });

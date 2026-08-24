@@ -28,7 +28,7 @@ describe("记录类型配置页", () => {
             id: "medicine",
             typeKey: "medicine",
             name: "用药",
-            icon: "notebook-pen",
+            icon: "favorite",
             sortOrder: 0,
             enabled: true,
             fields: [],
@@ -62,11 +62,11 @@ describe("记录类型配置页", () => {
     const request = fetchMock.mock.calls[0];
     const body = JSON.parse((request[1] as RequestInit).body as string) as {
       name: string;
-      fields: { kind: string; options: string[] }[];
+      fields: { kind: string; options: { label: string }[] }[];
     };
     expect(body).toMatchObject({
       name: "用药",
-      fields: [{ kind: "dictionary", options: ["口服", "外用"] }],
+      fields: [{ kind: "dictionary", options: [{ label: "口服" }, { label: "外用" }] }],
     });
   });
 
@@ -84,9 +84,7 @@ describe("记录类型配置页", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
-        new Response(
-          JSON.stringify({ recordType: { ...recordType, name: "午睡", icon: "hotel" } }),
-        ),
+        new Response(JSON.stringify({ recordType: { ...recordType, name: "午睡", icon: "star" } })),
       );
     render(
       <RecordTypeEditorView

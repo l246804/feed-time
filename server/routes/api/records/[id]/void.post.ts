@@ -13,11 +13,12 @@ export default defineHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "状态必须是 active 或 voided" });
   }
   const householdId = requireText(body.householdId, "householdId");
-  await requireHouseholdSession(event, householdId);
+  const session = await requireHouseholdSession(event, householdId);
   return {
     record: await toggleRecordStatus({
       id,
       householdId,
+      changedBy: session.caregiverId,
       status,
       expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
     }),

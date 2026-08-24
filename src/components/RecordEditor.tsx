@@ -16,6 +16,8 @@ import {
   ToggleButtonGroup,
   Typography,
 } from "@mui/material";
+import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
+import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, createRecord, updateRecord } from "../api";
 import RecordTypeIcon from "./RecordTypeIcon";
@@ -75,20 +77,13 @@ function typeFor(
 }
 
 function optionDefault(field: RecordFieldDefinition): string | undefined {
-  const explicit = field.defaultValue;
-  if (typeof explicit === "string") {
-    const found = field.options.find(
-      (option) => option.optionKey === explicit || option.label === explicit,
-    );
-    if (found?.enabled) return found.optionKey;
-  }
   return field.options.find((option) => option.enabled && option.isDefault)?.optionKey;
 }
 
 function defaultData(definition: RecordTypeDefinition | undefined): RecordData {
   if (!definition) return {};
   return Object.fromEntries(
-    definition.fields.flatMap((field) => {
+    definition.fields.flatMap((field): Array<[string, string | number]> => {
       if (!field.enabled) return [];
       if (field.kind === "dictionary") {
         const value = optionDefault(field);
@@ -237,7 +232,7 @@ export default function RecordEditor({
   const [type, setType] = useState(initialType);
   const definition = snapshotDefinition ?? typeFor(recordTypes, type);
   const [recordTime, setRecordTime] = useState(
-    toLocalInput(record?.recordTime ?? snapshot?.recordTime ?? new Date().toISOString()),
+    toLocalInput(snapshot?.recordTime ?? record?.recordTime ?? new Date().toISOString()),
   );
   const [data, setData] = useState<RecordData>(() => initialData(definition, record, snapshot));
   const [remark, setRemark] = useState(snapshot?.remark ?? record?.remark ?? "");
@@ -310,7 +305,6 @@ export default function RecordEditor({
         ? await updateRecord({
             id: record.id,
             householdId: session.householdId,
-            caregiverId: session.caregiverId,
             expectedVersion: record.currentVersion,
             recordTime: fromLocalInput(recordTime),
             remark,
@@ -319,7 +313,6 @@ export default function RecordEditor({
         : await createRecord({
             householdId: session.householdId,
             babyId,
-            caregiverId: session.caregiverId,
             type,
             recordTime: fromLocalInput(recordTime),
             remark,
@@ -395,15 +388,19 @@ export default function RecordEditor({
 
         {!flowTypeStep && (
           <>
-            <TextField
-              fullWidth
-              helperText="默认当前时间，可修改为补记时间"
+            <DateTimePicker
               label="记录时间"
-              required
-              type="datetime-local"
-              value={recordTime}
-              onChange={(event) => setRecordTime(event.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
+              onChange={(value) =>
+                setRecordTime(value?.isValid() ? value.format("YYYY-MM-DDTHH:mm") : "")
+              }
+              slotProps={{
+                textField: {
+                  fullWidth: true,
+                  helperText: "默认当前时间，可修改为补记时间",
+                  required: true,
+                },
+              }}
+              value={recordTime ? dayjs(recordTime) : null}
             />
             {visibleFields && visibleFields.length > 0 && (
               <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { sm: "repeat(2, 1fr)" } }}>

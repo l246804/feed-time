@@ -26,6 +26,8 @@ export interface RecordRow {
   babyId: string;
   caregiverId: string;
   caregiverNickname: string | null;
+  updatedBy: string;
+  updatedByNickname: string | null;
   type: RecordType;
   recordTime: string;
   remark: string | null;
@@ -60,6 +62,8 @@ interface RecordDbRow {
   baby_id: string;
   caregiver_id: string;
   caregiver_nickname: string | null;
+  updated_by: string;
+  updated_by_nickname: string | null;
   type_key: string;
   record_time: string;
   remark: string | null;
@@ -112,6 +116,8 @@ function toRecord(row: RecordDbRow): RecordRow {
     babyId: row.baby_id,
     caregiverId: row.caregiver_id,
     caregiverNickname: row.caregiver_nickname,
+    updatedBy: row.updated_by,
+    updatedByNickname: row.updated_by_nickname,
     type: row.type_key,
     recordTime: row.record_time,
     remark: row.remark,
@@ -125,11 +131,13 @@ function toRecord(row: RecordDbRow): RecordRow {
 
 const CURRENT_RECORD_SELECT = `
   SELECT r.id, r.household_id, r.baby_id, r.caregiver_id,
-         c.nickname AS caregiver_nickname, r.type_key, r.record_time, r.remark,
+         c.nickname AS caregiver_nickname, r.updated_by,
+         u.nickname AS updated_by_nickname, r.type_key, r.record_time, r.remark,
          r.field_values_json, r.record_type_snapshot_json, r.status,
          r.current_version, r.updated_at
   FROM record r
   LEFT JOIN caregiver c ON c.id = r.caregiver_id
+  LEFT JOIN caregiver u ON u.id = r.updated_by
 `;
 
 export async function getRecordById(id: string, householdId?: string): Promise<RecordRow | null> {
@@ -200,10 +208,10 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
   await withTransaction(async (db) => {
     await db.sql`
       INSERT INTO record
-        (id, household_id, baby_id, caregiver_id, type_key, record_time, remark,
+        (id, household_id, baby_id, caregiver_id, updated_by, type_key, record_time, remark,
          field_values_json, record_type_snapshot_json, status, current_version, created_at, updated_at)
       VALUES (
-        ${id}, ${input.householdId}, ${input.babyId}, ${input.caregiverId}, ${type},
+        ${id}, ${input.householdId}, ${input.babyId}, ${input.caregiverId}, ${input.caregiverId}, ${type},
         ${recordTime}, ${normalized.remark}, ${JSON.stringify(normalized.fieldValues)},
         ${JSON.stringify(snapshot)}, 'active', 1, ${now}, ${now}
       )
@@ -312,7 +320,7 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
       UPDATE record
       SET record_time = ${nextRecordTime}, remark = ${normalized.remark},
           field_values_json = ${JSON.stringify(normalized.fieldValues)},
-          current_version = ${nextVersion}, updated_at = ${now}
+          current_version = ${nextVersion}, updated_by = ${input.changedBy}, updated_at = ${now}
       WHERE id = ${input.id} AND household_id = ${input.householdId}
     `;
   });
@@ -324,10 +332,14 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
 export async function toggleRecordStatus(input: {
   id: string;
   householdId: string;
+  changedBy: string;
   status: RecordStatus;
   expectedVersion?: number;
 }): Promise<RecordRow> {
   await ensureSchema();
+  if (!(await caregiverBelongsToHousehold(input.changedBy, input.householdId))) {
+    throwNotFound("照护者不存在");
+  }
   const current = await getRecordById(input.id, input.householdId);
   if (!current) throwNotFound("记录不存在");
   if (input.expectedVersion !== undefined && current.currentVersion !== input.expectedVersion) {
@@ -346,7 +358,8 @@ export async function toggleRecordStatus(input: {
       throwConflict("记录已被其他照护者修改，请重新加载");
     }
     await db.sql`
-      UPDATE record SET status = ${input.status}, updated_at = ${new Date().toISOString()}
+      UPDATE record
+      SET status = ${input.status}, updated_by = ${input.changedBy}, updated_at = ${new Date().toISOString()}
       WHERE id = ${input.id} AND household_id = ${input.householdId}
     `;
   });
@@ -389,8 +402,8 @@ export async function getRecordVersions(
   return [
     {
       snapshot: currentSnapshot(current),
-      changedBy: current.caregiverId,
-      changedByNickname: current.caregiverNickname,
+      changedBy: current.updatedBy,
+      changedByNickname: current.updatedByNickname,
       changedAt: current.updatedAt,
     },
     ...rows.map((row) => ({

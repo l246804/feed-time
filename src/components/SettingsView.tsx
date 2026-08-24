@@ -178,26 +178,27 @@ export default function SettingsView({
       }),
     );
   }
-  function replaceOptionState(
-    updated: RecordTypeDefinition,
-    optionId: string,
-    patch: Partial<RecordFieldDefinition["options"][number]>,
-  ): void {
+  function replaceOptionState(updated: RecordTypeDefinition, optionId: string): void {
     onRecordTypesChange((current) =>
       current.map((item) => {
         if (item.id !== updated.id) return item;
-        const responseOption = updated.fields
-          .flatMap((field) => field.options)
-          .find((option) => option.id === optionId);
-        if (!responseOption) return item;
+        const responseField = updated.fields.find((field) =>
+          field.options.some((option) => option.id === optionId),
+        );
+        const responseOption = responseField?.options.find((option) => option.id === optionId);
+        if (!responseField || !responseOption) return item;
         return {
           ...item,
-          fields: item.fields.map((field) => ({
-            ...field,
-            options: field.options.map((option) =>
-              option.id === optionId ? { ...option, ...patch } : option,
-            ),
-          })),
+          fields: item.fields.map((field) =>
+            field.id === responseField.id
+              ? {
+                  ...field,
+                  options: field.options.map((option) =>
+                    option.id === optionId ? responseOption : option,
+                  ),
+                }
+              : field,
+          ),
         };
       }),
     );
@@ -264,7 +265,10 @@ export default function SettingsView({
     field: RecordFieldDefinition | undefined,
     draft: RecordFieldDraft,
   ): Promise<void> {
-    const payload = fieldDraftPayload(draft);
+    const payload = fieldDraftPayload(
+      draft,
+      field?.kind === "dictionary" && draft.kind === "dictionary",
+    );
     const updated = field
       ? await updateRecordField(session.householdId, field.id, payload)
       : await createRecordField(session.householdId, { recordTypeId: recordType.id, ...payload });
@@ -349,7 +353,7 @@ export default function SettingsView({
       const updated = await updateRecordFieldOption(session.householdId, option.id, {
         enabled: !option.enabled,
       });
-      replaceOptionState(updated, option.id, { enabled: !option.enabled });
+      replaceOptionState(updated, option.id);
       setMessage(
         `${recordType.name} · ${field.name}的“${option.label}”已${option.enabled ? "停用" : "启用"}`,
       );

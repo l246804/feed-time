@@ -899,7 +899,6 @@ function AppContent() {
         onEdit={openRecordEdit}
         onUpdated={replaceRecord}
         record={selectedRecord}
-        recordTypes={recordTypes}
         session={session}
       />
     );
@@ -990,12 +989,7 @@ function AppContent() {
                 </Typography>
               )}
               {!loadingRecords && !recordsError && (
-                <RecordTimeline
-                  config={config}
-                  onSelect={openRecordDetail}
-                  records={records}
-                  recordTypes={recordTypes}
-                />
+                <RecordTimeline config={config} onSelect={openRecordDetail} records={records} />
               )}
             </Stack>
           )}

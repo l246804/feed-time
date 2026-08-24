@@ -13,12 +13,7 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
-import {
-  findRecordType,
-  recordDefinitionForRecord,
-  recordSummary,
-  recordTypeName,
-} from "../domain/record-catalog";
+import { recordDefinitionForRecord, recordSummary } from "../domain/record-catalog";
 import {
   formatDay,
   formatTime,
@@ -27,19 +22,17 @@ import {
   relativeDayLabel,
 } from "../domain/timeline";
 import RecordTypeIcon from "./RecordTypeIcon";
-import type { HouseholdConfig, RecordItem, RecordTypeDefinition } from "../types/app";
+import type { HouseholdConfig, RecordItem } from "../types/app";
 
 export { recordSummary } from "../domain/record-catalog";
 
 export default function RecordTimeline({
   records,
   config,
-  recordTypes,
   onSelect,
 }: {
   records: RecordItem[];
   config: HouseholdConfig;
-  recordTypes: RecordTypeDefinition[];
   onSelect: (record: RecordItem) => void;
 }) {
   const days = groupRecordsByDay(records, config.groupWindowMinutes);
@@ -84,12 +77,11 @@ export default function RecordTimeline({
                   </Typography>
                 )}
                 {group.records.map((record) => {
-                  const definition = recordDefinitionForRecord(record, recordTypes);
-                  const fallback = findRecordType(recordTypes, record.type);
+                  const definition = recordDefinitionForRecord(record);
                   return (
                     <ListItem disablePadding key={record.id}>
                       <ButtonBase
-                        aria-label={`${definition?.name ?? recordTypeName(recordTypes, record.type)} ${formatTime(recordTimeOf(record))}${record.remark ? ` · ${record.remark}` : ""}`}
+                        aria-label={`${definition.name} ${formatTime(recordTimeOf(record))}${record.remark ? ` · ${record.remark}` : ""}`}
                         onClick={() => onSelect(record)}
                         sx={{
                           alignItems: "center",
@@ -104,18 +96,13 @@ export default function RecordTimeline({
                         }}
                       >
                         <ListItemAvatar sx={{ minWidth: 48 }}>
-                          <RecordTypeIcon
-                            color="primary"
-                            icon={definition?.icon ?? fallback?.icon}
-                          />
+                          <RecordTypeIcon color="primary" icon={definition.icon} />
                         </ListItemAvatar>
                         <ListItemText
                           disableTypography
                           primary={
                             <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                              <Typography variant="subtitle1">
-                                {definition?.name ?? recordTypeName(recordTypes, record.type)}
-                              </Typography>
+                              <Typography variant="subtitle1">{definition.name}</Typography>
                               <Typography
                                 color="text.secondary"
                                 component="time"
@@ -135,7 +122,7 @@ export default function RecordTimeline({
                               sx={{ display: "flex", flexDirection: "column", mt: 0.5, gap: 0.5 }}
                             >
                               <Typography component="span" variant="body2">
-                                {recordSummary(record, recordTypes)}
+                                {recordSummary(record)}
                               </Typography>
                               {record.remark && (
                                 <Typography component="span" variant="body2">

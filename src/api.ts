@@ -133,7 +133,7 @@ export async function createRecordType(
       required?: boolean;
       unit?: string;
       step?: number;
-      defaultValue?: string | number;
+      defaultValue?: number;
       options?: Array<
         | string
         | {
@@ -200,7 +200,7 @@ export async function updateRecordField(
     required?: boolean;
     unit?: string;
     step?: number;
-    defaultValue?: string | number | null;
+    defaultValue?: number | null;
     options?: Array<
       | string
       | {
@@ -229,7 +229,7 @@ export async function createRecordField(
     required?: boolean;
     unit?: string;
     step?: number;
-    defaultValue?: string | number;
+    defaultValue?: number;
     options?: Array<
       | string
       | {
@@ -357,7 +357,6 @@ export async function fetchRecords(
 export async function createRecord(input: {
   householdId: string;
   babyId: string;
-  caregiverId: string;
   type: RecordType;
   recordTime: string;
   remark?: string;
@@ -370,7 +369,6 @@ export async function createRecord(input: {
 export async function updateRecord(input: {
   id: string;
   householdId: string;
-  caregiverId: string;
   expectedVersion: number;
   recordTime?: string;
   remark?: string | null;

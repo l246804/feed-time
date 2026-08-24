@@ -21,7 +21,7 @@ export interface RecordFieldDefinition {
   required: boolean;
   unit?: string;
   step?: number;
-  defaultValue?: string | number;
+  defaultValue?: number;
   sortOrder: number;
   enabled: boolean;
   options: RecordFieldOption[];
@@ -43,6 +43,8 @@ export interface RecordItem {
   babyId: string;
   caregiverId: string;
   caregiverNickname: string | null;
+  updatedBy: string;
+  updatedByNickname: string | null;
   type: RecordType;
   recordTime: string;
   remark: string | null;

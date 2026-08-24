@@ -123,6 +123,8 @@ describe("React 应用引导", () => {
       babyId: "baby-1",
       caregiverId: "caregiver",
       caregiverNickname: "妈妈",
+      updatedBy: "caregiver",
+      updatedByNickname: "妈妈",
       type: "sleep",
       recordTime: "2026-08-23T08:00:00.000Z",
       remark: "晨间",

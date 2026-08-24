@@ -16,7 +16,7 @@ const recordTypes: RecordTypeDefinition[] = [
     id: "medicine",
     typeKey: "medicine",
     name: "用药",
-    icon: "pill",
+    icon: "medication",
     sortOrder: 0,
     enabled: true,
     fields: [
@@ -38,7 +38,7 @@ const recordTypes: RecordTypeDefinition[] = [
     id: "medicine",
     typeKey: "medicine",
     name: "用药",
-    icon: "pill",
+    icon: "medication",
     sortOrder: 1,
     enabled: true,
     fields: [
@@ -88,6 +88,8 @@ function record(
     babyId: "baby",
     caregiverId: "caregiver",
     caregiverNickname: "妈妈",
+    updatedBy: "caregiver",
+    updatedByNickname: "妈妈",
     type: "medicine",
     recordTime,
     remark: typeof fieldValues.remark === "string" ? String(fieldValues.remark) : null,
@@ -108,7 +110,6 @@ describe("记录时间线", () => {
       <RecordTimeline
         config={config}
         onSelect={onSelect}
-        recordTypes={recordTypes}
         records={[
           record("with-note", { dose: 30, remark: "睡前奶" }, "2026-08-21T08:00:00.000Z"),
           record("without-note", { dose: 20 }, "2026-08-21T07:57:00.000Z"),
@@ -127,7 +128,6 @@ describe("记录时间线", () => {
       <RecordTimeline
         config={config}
         onSelect={() => undefined}
-        recordTypes={recordTypes}
         records={[
           {
             ...record(

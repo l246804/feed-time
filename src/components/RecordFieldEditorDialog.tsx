@@ -20,10 +20,10 @@ import type { RecordFieldDefinition, RecordFieldKind } from "../types/app";
 
 export interface RecordFieldDraft {
   name: string;
-  kind: RecordFieldKind;
+  kind: RecordFieldKind | "";
   required: boolean;
   unit: string;
-  step: number;
+  step: string;
   defaultValue: string;
   optionsText: string;
 }
@@ -31,11 +31,14 @@ export interface RecordFieldDraft {
 export function draftFromField(field?: RecordFieldDefinition): RecordFieldDraft {
   return {
     name: field?.name ?? "",
-    kind: field?.kind ?? "number",
+    kind: field?.kind ?? "",
     required: field?.required ?? false,
     unit: field?.unit ?? "",
-    step: field?.step ?? 1,
-    defaultValue: field?.defaultValue === undefined ? "" : String(field.defaultValue),
+    step: field?.step === undefined ? "" : String(field.step),
+    defaultValue:
+      field?.kind === "number" && field.defaultValue !== undefined
+        ? String(field.defaultValue)
+        : "",
     optionsText: field?.options.map((option) => option.label).join("\n") ?? "",
   };
 }
@@ -47,16 +50,21 @@ export function optionLabels(text: string): string[] {
     .filter(Boolean);
 }
 
-export function fieldDraftPayload(draft: RecordFieldDraft): {
+export function fieldDraftPayload(
+  draft: RecordFieldDraft,
+  preserveDictionaryOptions = false,
+): {
   name: string;
   kind: RecordFieldKind;
   required: boolean;
   unit?: string;
   step?: number;
-  defaultValue?: string | number;
-  options?: string[];
+  defaultValue?: number;
+  options?: Array<{ label: string; isDefault?: boolean }>;
 } {
+  if (!draft.kind) throw new Error("请选择字段类型");
   const options = optionLabels(draft.optionsText);
+  const step = draft.step.trim() === "" ? undefined : Number(draft.step);
   return {
     name: draft.name.trim(),
     kind: draft.kind,
@@ -64,19 +72,19 @@ export function fieldDraftPayload(draft: RecordFieldDraft): {
     ...(draft.kind === "number"
       ? {
           unit: draft.unit.trim() || undefined,
-          step: draft.step,
+          ...(step === undefined ? {} : { step }),
           ...(draft.defaultValue.trim() === "" ? {} : { defaultValue: Number(draft.defaultValue) }),
         }
       : draft.kind === "text"
-        ? draft.defaultValue.trim() === ""
+        ? {}
+        : preserveDictionaryOptions
           ? {}
-          : { defaultValue: draft.defaultValue.trim() }
-        : {
-            options,
-            ...(draft.defaultValue.trim() === ""
-              ? {}
-              : { defaultValue: draft.defaultValue.trim() }),
-          }),
+          : {
+              options: options.map((label) => ({
+                label,
+                ...(label === draft.defaultValue.trim() ? { isDefault: true } : {}),
+              })),
+            }),
   };
 }
 
@@ -118,7 +126,12 @@ export default function RecordFieldEditorDialog({
       setError("请填写字段名称");
       return;
     }
-    if (draft.kind === "number" && (!Number.isFinite(draft.step) || draft.step <= 0)) {
+    if (!draft.kind) {
+      setError("请选择字段类型");
+      return;
+    }
+    const step = draft.step.trim() === "" ? undefined : Number(draft.step);
+    if (draft.kind === "number" && step !== undefined && (!Number.isFinite(step) || step <= 0)) {
       setError("数值步进必须大于 0");
       return;
     }
@@ -128,8 +141,11 @@ export default function RecordFieldEditorDialog({
         setError("数值默认值必须是大于等于 0 的数字");
         return;
       }
-      if (Math.abs(defaultValue / draft.step - Math.round(defaultValue / draft.step)) > 1e-9) {
-        setError(`默认值必须按 ${draft.step} 步进填写`);
+      if (
+        step !== undefined &&
+        Math.abs(defaultValue / step - Math.round(defaultValue / step)) > 1e-9
+      ) {
+        setError(`默认值必须按 ${step} 步进填写`);
         return;
       }
     }
@@ -137,9 +153,8 @@ export default function RecordFieldEditorDialog({
       setError("字典字段至少需要一个选项");
       return;
     }
-    if (draft.kind === "dictionary" && draft.defaultValue.trim() !== "") {
-      const value = draft.defaultValue.trim();
-      if (!options.includes(value)) {
+    if (draft.kind === "dictionary" && !field && draft.defaultValue.trim() !== "") {
+      if (!options.includes(draft.defaultValue.trim())) {
         setError("默认选项必须填写已有的字典选项名称");
         return;
       }
@@ -174,7 +189,7 @@ export default function RecordFieldEditorDialog({
               label="字段类型"
               labelId="record-field-kind-dialog-label"
               onChange={(event) => {
-                const kind = event.target.value as RecordFieldKind;
+                const kind = event.target.value as RecordFieldKind | "";
                 update({
                   kind,
                   defaultValue: "",
@@ -183,6 +198,7 @@ export default function RecordFieldEditorDialog({
               }}
               value={draft.kind}
             >
+              <MenuItem value="">请选择字段类型</MenuItem>
               {fieldKindOptions.map((option) => (
                 <MenuItem key={option.value} value={option.value}>
                   {option.label}
@@ -201,7 +217,7 @@ export default function RecordFieldEditorDialog({
               <TextField
                 fullWidth
                 label="步进"
-                onChange={(event) => update({ step: Number(event.target.value) })}
+                onChange={(event) => update({ step: event.target.value })}
                 slotProps={{ htmlInput: { min: 0.01, step: "any" } }}
                 type="number"
                 value={draft.step}
@@ -210,8 +226,9 @@ export default function RecordFieldEditorDialog({
           )}
           {draft.kind === "dictionary" && (
             <TextField
+              disabled={Boolean(field)}
               fullWidth
-              helperText="每行一个选项"
+              helperText={field ? "已有字典选项请在记录配置中单独维护" : "每行一个选项"}
               label="字典选项"
               minRows={3}
               multiline
@@ -220,7 +237,7 @@ export default function RecordFieldEditorDialog({
               value={draft.optionsText}
             />
           )}
-          {draft.kind === "dictionary" && options.length > 0 ? (
+          {draft.kind === "dictionary" && !field && options.length > 0 ? (
             <TextField
               fullWidth
               label="默认选项（可选）"
@@ -235,15 +252,15 @@ export default function RecordFieldEditorDialog({
                 </MenuItem>
               ))}
             </TextField>
-          ) : (
+          ) : draft.kind === "number" ? (
             <TextField
               fullWidth
               label="默认值（可选）"
               onChange={(event) => update({ defaultValue: event.target.value })}
-              type={draft.kind === "number" ? "number" : "text"}
+              type="number"
               value={draft.defaultValue}
             />
-          )}
+          ) : null}
           <FormControlLabel
             control={
               <Checkbox

@@ -17,21 +17,13 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, fetchRecordVersions, setRecordStatus } from "../api";
 import {
-  findRecordType,
   recordDefinitionForRecord,
   recordFieldEntries,
   recordSummary,
-  recordTypeName,
 } from "../domain/record-catalog";
 import { formatDateTime, formatTime } from "../domain/timeline";
 import RecordTypeIcon from "./RecordTypeIcon";
-import type {
-  RecordItem,
-  RecordSnapshot,
-  RecordTypeDefinition,
-  RecordVersion,
-  Session,
-} from "../types/app";
+import type { RecordItem, RecordSnapshot, RecordVersion, Session } from "../types/app";
 import AppPage from "./AppPage";
 
 function snapshotAsRecord(record: RecordItem, snapshot: RecordSnapshot): RecordItem {
@@ -45,27 +37,17 @@ function snapshotAsRecord(record: RecordItem, snapshot: RecordSnapshot): RecordI
   };
 }
 
-function DetailContent({
-  record,
-  snapshot,
-  recordTypes,
-}: {
-  record: RecordItem;
-  snapshot?: RecordSnapshot;
-  recordTypes: RecordTypeDefinition[];
-}) {
+function DetailContent({ record, snapshot }: { record: RecordItem; snapshot?: RecordSnapshot }) {
   const displayedRecord = snapshot ? snapshotAsRecord(record, snapshot) : record;
-  const definition = recordDefinitionForRecord(displayedRecord, recordTypes);
-  const entries = recordFieldEntries(displayedRecord, recordTypes);
+  const definition = recordDefinitionForRecord(displayedRecord);
+  const entries = recordFieldEntries(displayedRecord);
   return (
     <Stack spacing={2}>
       <Card sx={{ p: 2 }}>
         <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
-          <RecordTypeIcon color="primary" fontSize="large" icon={definition?.icon} />
+          <RecordTypeIcon color="primary" fontSize="large" icon={definition.icon} />
           <Box sx={{ flex: 1 }}>
-            <Typography variant="h6">
-              {definition?.name ?? recordTypeName(recordTypes, displayedRecord.type)}
-            </Typography>
+            <Typography variant="h6">{definition.name}</Typography>
             <Typography
               color="text.secondary"
               component="time"
@@ -78,7 +60,7 @@ function DetailContent({
           {record.status === "voided" && !snapshot && <Chip color="warning" label="作废" />}
         </Stack>
         <Typography sx={{ mt: 2 }} variant="body1">
-          {recordSummary(displayedRecord, recordTypes)}
+          {recordSummary(displayedRecord)}
         </Typography>
       </Card>
       <Card>
@@ -105,14 +87,12 @@ function DetailContent({
 export default function RecordDetail({
   record,
   session,
-  recordTypes,
   onBack,
   onEdit,
   onUpdated,
 }: {
   record: RecordItem;
   session: Session;
-  recordTypes: RecordTypeDefinition[];
   onBack: () => void;
   onEdit: (snapshot?: RecordSnapshot) => void;
   onUpdated: (record: RecordItem) => void;
@@ -174,8 +154,7 @@ export default function RecordDetail({
     }
   }
 
-  const definition =
-    recordDefinitionForRecord(record, recordTypes) ?? findRecordType(recordTypes, record.type);
+  const definition = recordDefinitionForRecord(record);
   return (
     <AppPage
       backLabel="记录"
@@ -203,10 +182,10 @@ export default function RecordDetail({
       }
       eyebrow="记录详情"
       onBack={onBack}
-      title={definition?.name ?? recordTypeName(recordTypes, record.type)}
+      title={definition.name}
     >
       <Stack spacing={3}>
-        <DetailContent record={record} recordTypes={recordTypes} snapshot={selectedSnapshot} />
+        <DetailContent record={record} snapshot={selectedSnapshot} />
         <Box component="section" aria-labelledby="version-title">
           <Stack
             direction="row"
@@ -240,7 +219,7 @@ export default function RecordDetail({
                     >
                       <ListItemText
                         primary={`v${version.snapshot.version} · ${formatDateTime(version.snapshot.recordTime)} ${formatTime(version.snapshot.recordTime)}`}
-                        secondary={`${recordSummary(versionRecord, recordTypes)} · 备注：${version.snapshot.remark || "无"} · ${version.changedByNickname ?? "照护者"}${version.snapshot.version === record.currentVersion ? " · 当前" : ""}`}
+                        secondary={`${recordSummary(versionRecord)} · 备注：${version.snapshot.remark || "无"} · ${version.changedByNickname ?? "照护者"}${version.snapshot.version === record.currentVersion ? " · 当前" : ""}`}
                       />
                     </ListItemButton>
                   </Box>

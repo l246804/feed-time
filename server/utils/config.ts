@@ -1,6 +1,6 @@
 import { createError } from "h3";
 import { ensureSchema, getDb, withTransaction, type AppDatabase } from "./db";
-import { requirePositiveInteger, requireText, throwNotFound } from "./validation";
+import { requirePositiveInteger, throwNotFound } from "./validation";
 
 export const DEFAULT_GROUP_WINDOW_MINUTES = 5;
 
@@ -79,8 +79,4 @@ export async function updateHouseholdConfig(
     WHERE household_id = ${householdId}
   `;
   return getHouseholdConfig(householdId);
-}
-
-export function validateHouseholdId(value: unknown): string {
-  return requireText(value, "householdId");
 }

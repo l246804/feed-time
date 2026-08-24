@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import RecordDetail from "./RecordDetail";
-import type { RecordItem, RecordTypeDefinition, Session } from "../types/app";
+import type { RecordItem, Session } from "../types/app";
 
 afterEach(() => {
   cleanup();
@@ -24,6 +24,8 @@ const currentRecord: RecordItem = {
   babyId: "baby",
   caregiverId: "caregiver",
   caregiverNickname: "妈妈",
+  updatedBy: "caregiver",
+  updatedByNickname: "妈妈",
   type: "medicine",
   recordTime: "2026-08-21T08:00:00.000Z",
   remark: "当前备注",
@@ -32,7 +34,7 @@ const currentRecord: RecordItem = {
     id: "medicine",
     typeKey: "medicine",
     name: "用药",
-    icon: "pill",
+    icon: "medication",
     sortOrder: 0,
     enabled: true,
     fields: [],
@@ -41,31 +43,6 @@ const currentRecord: RecordItem = {
   currentVersion: 2,
   updatedAt: "2026-08-21T08:00:00.000Z",
 };
-
-const recordTypes: RecordTypeDefinition[] = [
-  {
-    id: "medicine",
-    typeKey: "medicine",
-    name: "用药",
-    icon: "pill",
-    sortOrder: 0,
-    enabled: false,
-    fields: [
-      {
-        id: "formula",
-        fieldKey: "formulaMl",
-        name: "奶粉",
-        kind: "number",
-        required: false,
-        unit: "ml",
-        step: 5,
-        sortOrder: 0,
-        enabled: true,
-        options: [],
-      },
-    ],
-  },
-];
 
 describe("记录详情", () => {
   it("显示当前和历史版本中的备注", async () => {
@@ -114,7 +91,6 @@ describe("记录详情", () => {
         onEdit={vi.fn()}
         onUpdated={vi.fn()}
         record={currentRecord}
-        recordTypes={recordTypes}
         session={session}
       />,
     );

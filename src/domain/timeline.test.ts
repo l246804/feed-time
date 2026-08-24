@@ -9,6 +9,8 @@ function record(id: string, recordTime: string): RecordItem {
     babyId: "baby",
     caregiverId: "caregiver",
     caregiverNickname: "妈妈",
+    updatedBy: "caregiver",
+    updatedByNickname: "妈妈",
     type: "sleep",
     recordTime,
     remark: null,

@@ -1,21 +1,9 @@
 import type { RecordFieldDefinition, RecordItem, RecordTypeDefinition } from "../types/app";
 
-export function findRecordType(
-  recordTypes: RecordTypeDefinition[],
-  typeKey: string,
-): RecordTypeDefinition | undefined {
-  return recordTypes.find((definition) => definition.typeKey === typeKey);
-}
-
-export function recordTypeName(recordTypes: RecordTypeDefinition[], typeKey: string): string {
-  return findRecordType(recordTypes, typeKey)?.name ?? "历史记录";
-}
-
 export function recordDefinitionForRecord(
-  record: Pick<RecordItem, "type" | "recordTypeSnapshot">,
-  recordTypes: RecordTypeDefinition[],
-): RecordTypeDefinition | undefined {
-  return record.recordTypeSnapshot ?? findRecordType(recordTypes, record.type);
+  record: Pick<RecordItem, "recordTypeSnapshot">,
+): RecordTypeDefinition {
+  return record.recordTypeSnapshot;
 }
 
 function formatFieldValue(field: RecordFieldDefinition, value: string | number): string {
@@ -29,16 +17,10 @@ function formatFieldValue(field: RecordFieldDefinition, value: string | number):
 }
 
 export function recordFieldEntries(
-  record: Pick<RecordItem, "type" | "fieldValues" | "recordTypeSnapshot">,
-  recordTypes: RecordTypeDefinition[],
+  record: Pick<RecordItem, "fieldValues" | "recordTypeSnapshot">,
 ): Array<{ key: string; label: string; value: string }> {
   const values = record.fieldValues;
-  const definition = recordDefinitionForRecord(record, recordTypes);
-  if (!definition) {
-    return Object.entries(values)
-      .filter(([, value]) => value !== "")
-      .map(([key, value]) => ({ key, label: key, value: String(value) }));
-  }
+  const definition = recordDefinitionForRecord(record);
   const fields = [...definition.fields].sort(
     (left, right) => left.sortOrder - right.sortOrder || left.name.localeCompare(right.name),
   );
@@ -50,10 +32,9 @@ export function recordFieldEntries(
 }
 
 export function recordSummary(
-  record: Pick<RecordItem, "type" | "fieldValues" | "recordTypeSnapshot">,
-  recordTypes: RecordTypeDefinition[],
+  record: Pick<RecordItem, "fieldValues" | "recordTypeSnapshot">,
 ): string {
-  const entries = recordFieldEntries(record, recordTypes);
+  const entries = recordFieldEntries(record);
   return entries.length > 0
     ? entries.map((entry) => `${entry.label} ${entry.value}`).join(" · ")
     : "仅填写备注";

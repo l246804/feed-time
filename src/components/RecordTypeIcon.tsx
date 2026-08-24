@@ -2,7 +2,6 @@ import BedtimeIcon from "@mui/icons-material/Bedtime";
 import ChildCareIcon from "@mui/icons-material/ChildCare";
 import DescriptionIcon from "@mui/icons-material/Description";
 import FavoriteIcon from "@mui/icons-material/Favorite";
-import HotelIcon from "@mui/icons-material/Hotel";
 import Inventory2Icon from "@mui/icons-material/Inventory2";
 import MedicationIcon from "@mui/icons-material/Medication";
 import RestaurantIcon from "@mui/icons-material/Restaurant";
@@ -28,36 +27,26 @@ export type RecordTypeIconName = (typeof RECORD_TYPE_ICON_OPTIONS)[number]["valu
 
 export default function RecordTypeIcon({ icon, ...props }: SvgIconProps & { icon?: string }) {
   switch (icon) {
-    case "heart":
     case "favorite":
       return <FavoriteIcon {...props} />;
-    case "baby":
     case "child-care":
       return <ChildCareIcon {...props} />;
-    case "milk":
     case "local-drink":
       return <WaterDropIcon {...props} />;
-    case "glass-water":
     case "water-drop":
       return <WaterDropIcon {...props} />;
-    case "package":
     case "inventory-2":
       return <Inventory2Icon {...props} />;
-    case "thermometer":
     case "thermostat":
       return <ThermostatIcon {...props} />;
-    case "pill":
     case "medication":
       return <MedicationIcon {...props} />;
     case "bedtime":
       return <BedtimeIcon {...props} />;
     case "restaurant":
       return <RestaurantIcon {...props} />;
-    case "sparkles":
     case "star":
       return <StarIcon {...props} />;
-    case "hotel":
-      return <HotelIcon {...props} />;
     default:
       return <DescriptionIcon {...props} />;
   }

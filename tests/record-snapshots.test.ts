@@ -151,4 +151,26 @@ describe("记录类型快照 API", () => {
     );
     expect(versions.data.versions[0].snapshot).not.toHaveProperty("status");
   });
+
+  it("没有填写可选字段时仍可只保存备注", async () => {
+    const typeResponse = await postJson(testServer.base, "/api/record-types", {
+      householdId,
+      name: "观察",
+      fields: [{ name: "体重", kind: "number" }],
+    });
+    const recordResponse = await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      type: typeResponse.data.recordType.typeKey,
+      recordTime: "2026-08-24T11:00:00.000Z",
+      remark: "状态良好",
+      fieldValues: {},
+    });
+
+    expect(recordResponse.status).toBe(200);
+    expect(recordResponse.data.record).toMatchObject({
+      remark: "状态良好",
+      fieldValues: {},
+    });
+  });
 });

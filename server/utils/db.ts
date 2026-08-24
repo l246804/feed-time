@@ -67,7 +67,7 @@ CREATE TABLE record_type_definition (
   household_id TEXT NOT NULL,
   type_key TEXT NOT NULL,
   name TEXT NOT NULL,
-  icon TEXT NOT NULL DEFAULT 'notebook-pen',
+  icon TEXT NOT NULL DEFAULT 'favorite',
   sort_order INTEGER NOT NULL DEFAULT 0,
   enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
   created_at TEXT NOT NULL,
@@ -113,6 +113,7 @@ CREATE TABLE record (
   household_id TEXT NOT NULL,
   baby_id TEXT NOT NULL,
   caregiver_id TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
   type_key TEXT NOT NULL,
   record_time TEXT NOT NULL,
   remark TEXT,
@@ -124,7 +125,8 @@ CREATE TABLE record (
   updated_at TEXT NOT NULL,
   FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   FOREIGN KEY (baby_id) REFERENCES baby(id) ON DELETE RESTRICT,
-  FOREIGN KEY (caregiver_id) REFERENCES caregiver(id) ON DELETE RESTRICT
+  FOREIGN KEY (caregiver_id) REFERENCES caregiver(id) ON DELETE RESTRICT,
+  FOREIGN KEY (updated_by) REFERENCES caregiver(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE record_revision (

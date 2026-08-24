@@ -27,7 +27,7 @@ describe("记录字段和字典选项生命周期 API", () => {
       name: "用药",
       fields: [
         { name: "剂量", kind: "number", required: true, unit: "mg", step: 0.5, defaultValue: 1 },
-        { name: "药名", kind: "text", defaultValue: "退烧药" },
+        { name: "药名", kind: "text" },
         {
           name: "方式",
           kind: "dictionary",
@@ -35,7 +35,6 @@ describe("记录字段和字典选项生命周期 API", () => {
             { optionKey: "oral", label: "口服", isDefault: true },
             { optionKey: "external", label: "外用" },
           ],
-          defaultValue: "oral",
         },
       ],
     });
@@ -82,12 +81,23 @@ describe("记录字段和字典选项生命周期 API", () => {
     const editedText = await sendJson(
       testServer.base,
       `/api/record-fields/${textField.id}`,
-      { householdId, name: "药品名称", kind: "text", required: true, defaultValue: "退烧药" },
+      { householdId, name: "药品名称", kind: "text", required: true },
       "PATCH",
     );
     expect(editedText.data.recordType.fields).toContainEqual(
       expect.objectContaining({ id: textField.id, name: "药品名称", required: true }),
     );
+
+    const renamedDictionary = await sendJson(
+      testServer.base,
+      `/api/record-fields/${dictionaryField.id}`,
+      { householdId, name: "给药方式" },
+      "PATCH",
+    );
+    const preservedOptions = renamedDictionary.data.recordType.fields.find(
+      (field: { id: string }) => field.id === dictionaryField.id,
+    ).options;
+    expect(preservedOptions).toEqual(dictionaryField.options);
 
     const changedKind = await sendJson(
       testServer.base,
