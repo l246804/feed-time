@@ -8,7 +8,6 @@ import type {
   RecordTypeDefinition,
   RecordVersion,
   Session,
-  StatsResult,
 } from "./types/app";
 
 export class ApiError extends Error {
@@ -255,15 +254,6 @@ export async function setRecordStatus(input: {
 }): Promise<RecordItem> {
   const data = await sendJson<{ record: RecordItem }>(`/api/records/${input.id}/void`, input);
   return data.record;
-}
-
-export async function fetchStats(
-  householdId: string,
-  babyId: string,
-  granularity: "day" | "week",
-): Promise<StatsResult> {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  return getJson<StatsResult>(`/api/stats${query({ householdId, babyId, granularity, timeZone })}`);
 }
 
 export async function addDictionaryItem(

@@ -550,8 +550,7 @@ button:disabled {
 .muted-text,
 .section-heading p,
 .version-section p,
-.invite-card p,
-.stats-card small {
+.invite-card p {
   color: var(--muted);
 }
 
@@ -1684,24 +1683,6 @@ button:disabled {
   padding: 1rem;
 }
 
-.dynamic-stats-table th,
-.dynamic-stats-table td {
-  min-width: 8rem;
-  vertical-align: top;
-}
-
-.stats-cell-value {
-  display: grid;
-  gap: 0.2rem;
-}
-
-.stats-cell-value small {
-  color: var(--muted);
-  font-size: 0.68rem;
-  font-weight: 500;
-  white-space: normal;
-}
-
 .invite-card code {
   padding: 0.45rem 0.65rem;
   border-radius: 0.55rem;
@@ -1710,67 +1691,6 @@ button:disabled {
   font-size: 1rem;
   font-weight: 750;
   letter-spacing: 0.12em;
-}
-
-.stats-heading {
-  align-items: center;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-.stats-card {
-  display: grid;
-  gap: 0.25rem;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.9rem;
-  background: var(--surface);
-}
-
-.stats-card > span {
-  color: var(--muted);
-  font-size: 0.76rem;
-}
-
-.stats-card strong {
-  font-size: 1.35rem;
-}
-
-.stats-card small {
-  font-size: 0.7rem;
-}
-
-.stats-table-wrap {
-  overflow-x: auto;
-}
-
-.stats-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.78rem;
-  white-space: nowrap;
-}
-
-.stats-table th,
-.stats-table td {
-  padding: 0.7rem 0.55rem;
-  border-bottom: 1px solid var(--border);
-  text-align: right;
-}
-
-.stats-table th:first-child,
-.stats-table td:first-child {
-  text-align: left;
-}
-
-.stats-table thead th {
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 650;
 }
 
 .temperature-list {
@@ -1806,10 +1726,6 @@ button:disabled {
   .nav-button-label {
     display: none;
   }
-
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 560px) {
@@ -1844,8 +1760,7 @@ button:disabled {
     flex: 1;
   }
 
-  .page-heading,
-  .stats-heading {
+  .page-heading {
     align-items: stretch;
     flex-direction: column;
   }

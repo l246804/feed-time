@@ -104,9 +104,6 @@ describe("React 应用引导", () => {
         );
       }
       if (path.startsWith("/api/records?")) return new Response(JSON.stringify({ records: [] }));
-      if (path.startsWith("/api/stats?")) {
-        return new Response(JSON.stringify({ stats: [], totals: [], recentTemperatures: [] }));
-      }
       throw new Error(`unexpected request: ${path}`);
     });
 
@@ -122,11 +119,8 @@ describe("React 应用引导", () => {
     expect(screen.getByRole("navigation", { name: "底部导航" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "记录" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "新增" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "统计" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "统计" })).toBeNull();
     expect(screen.getByRole("button", { name: "设置" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "统计" }));
-    expect(window.location.search).toContain("view=stats");
-    expect(await screen.findByRole("heading", { name: "团团的记录概览" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
     expect(await screen.findByRole("heading", { name: "记录配置" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "新增记录类型" }));

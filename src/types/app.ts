@@ -109,38 +109,3 @@ export interface Session {
   caregiverNickname: string;
   sessionToken: string;
 }
-
-export interface StatsNumericTotal {
-  fieldKey: string;
-  name: string;
-  unit?: string;
-  total: number;
-}
-
-export interface StatsTypeTotal {
-  typeKey: string;
-  name: string;
-  count: number;
-  numericTotals: StatsNumericTotal[];
-}
-
-export interface StatsBucket {
-  bucket: string;
-  types: StatsTypeTotal[];
-  feedCount: number;
-  breastMinutes: number;
-  bottleBreastMilkMl: number;
-  formulaMl: number;
-  waterMl: number;
-  solidCount: number;
-  diaperCount: number;
-  stoolCount: number;
-  temperatureCount: number;
-  avgIntervalMinutes: number | null;
-}
-
-export interface StatsResult {
-  stats: StatsBucket[];
-  totals: StatsTypeTotal[];
-  recentTemperatures: { occurredAt: string; celsius: number }[];
-}

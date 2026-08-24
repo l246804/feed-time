@@ -24,7 +24,6 @@ import AppPage from "./components/AppPage";
 import RecordTimeline from "./components/RecordTimeline";
 import RecordTypeEditorView from "./components/RecordTypeEditorView";
 import SettingsView from "./components/SettingsView";
-import StatsView from "./components/StatsView";
 import type {
   Baby,
   HouseholdConfig,
@@ -35,7 +34,7 @@ import type {
 } from "./types/app";
 
 type ThemeMode = "light" | "dark";
-type AppView = "timeline" | "stats" | "settings";
+type AppView = "timeline" | "settings";
 
 function getInitialTheme(): ThemeMode {
   if (typeof window === "undefined") return "light";
@@ -53,7 +52,7 @@ const RECORD_TYPE_EDITOR_QUERY = "new-record-type";
 function mainViewFromLocation(): AppView {
   if (typeof window === "undefined") return "timeline";
   const view = new URL(window.location.href).searchParams.get("view");
-  return view === "stats" || view === "settings" ? view : "timeline";
+  return view === "settings" ? view : "timeline";
 }
 
 function mainViewUrl(view: AppView): string {
@@ -542,12 +541,6 @@ function BottomNavigation({
     },
     { label: "新增", icon: "i-lucide-plus", active: false, onClick: onAdd },
     {
-      label: "统计",
-      icon: "i-lucide-chart-column",
-      active: view === "stats",
-      onClick: () => onViewChange("stats"),
-    },
-    {
       label: "设置",
       icon: "i-lucide-settings",
       active: view === "settings",
@@ -950,12 +943,6 @@ export default function App() {
                 onConfigChange={setConfig}
                 onRecordTypesChange={setRecordTypes}
                 recordTypes={recordTypes}
-                session={session}
-              />
-            )}
-            {view === "stats" && (
-              <StatsView
-                baby={babies.find((baby) => baby.id === babyId) ?? babies[0]}
                 session={session}
               />
             )}

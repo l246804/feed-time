@@ -23,6 +23,12 @@ describe("生产服务冒烟", () => {
     expect(body.schemaVersion).toBe("0005-legacy-dictionary-import");
   });
 
+  it("不再提供统计接口", async () => {
+    const res = await fetch(`${testServer.base}/api/stats`);
+
+    expect(res.status).toBe(404);
+  });
+
   it("页面可用且 React 与 UnoCSS 资源已链接并生效", async () => {
     const res = await fetch(`${testServer.base}/`);
     expect(res.status).toBe(200);
