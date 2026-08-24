@@ -753,6 +753,21 @@ export async function updateRecordType(
 
 export type RecordTypeMoveDirection = "up" | "down";
 
+async function rewriteRecordTypeOrder(
+  db: AppDatabase,
+  householdId: string,
+  orderedTypeIds: string[],
+  now: string,
+): Promise<void> {
+  for (const [sortOrder, typeId] of orderedTypeIds.entries()) {
+    await db.sql`
+      UPDATE record_type_definition
+      SET sort_order = ${sortOrder}, updated_at = ${now}
+      WHERE id = ${typeId} AND household_id = ${householdId}
+    `;
+  }
+}
+
 export async function moveRecordType(
   householdId: string,
   id: string,
@@ -777,14 +792,12 @@ export async function moveRecordType(
     const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
     if (targetIndex < 0 || targetIndex >= rows.length) return;
     [rows[currentIndex], rows[targetIndex]] = [rows[targetIndex], rows[currentIndex]];
-    const now = new Date().toISOString();
-    for (const [sortOrder, row] of rows.entries()) {
-      await db.sql`
-        UPDATE record_type_definition
-        SET sort_order = ${sortOrder}, updated_at = ${now}
-        WHERE id = ${row.id} AND household_id = ${householdId}
-      `;
-    }
+    await rewriteRecordTypeOrder(
+      db,
+      householdId,
+      rows.map((row) => row.id),
+      new Date().toISOString(),
+    );
   });
 
   return getRecordTypes(householdId);
@@ -815,14 +828,12 @@ export async function deleteRecordType(
         ORDER BY sort_order ASC, name ASC, id ASC
       `,
     );
-    const now = new Date().toISOString();
-    for (const [sortOrder, row] of remaining.entries()) {
-      await db.sql`
-        UPDATE record_type_definition
-        SET sort_order = ${sortOrder}, updated_at = ${now}
-        WHERE id = ${row.id} AND household_id = ${householdId}
-      `;
-    }
+    await rewriteRecordTypeOrder(
+      db,
+      householdId,
+      remaining.map((row) => row.id),
+      new Date().toISOString(),
+    );
   });
   return getRecordTypes(householdId);
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import App from "./App";
 
@@ -152,6 +152,96 @@ describe("React 应用引导", () => {
     );
     expect(window.location.search).toContain("view=edit-record-type");
     expect(window.location.search).toContain("recordTypeId=sleep-id");
+  });
+
+  it("在应用入口完成类型停用、恢复、移动和删除确认", async () => {
+    setMediaQueries();
+    window.localStorage.setItem(
+      "feedtime.session",
+      JSON.stringify({
+        householdId: "household",
+        householdName: "团团家",
+        inviteCode: "ABC123",
+        caregiverId: "caregiver",
+        caregiverNickname: "妈妈",
+        sessionToken: "session-token",
+      }),
+    );
+    window.localStorage.setItem("feedtime.baby", "baby-1");
+    const config = {
+      householdId: "household",
+      mlStep: null,
+      milkDefaultMl: null,
+      waterDefaultMl: null,
+      groupWindowMinutes: 5,
+      dictionaries: { diaper_amount: [], diaper_shape: [], diaper_color: [], special_event: [] },
+    };
+    const sleepType = {
+      id: "sleep-id",
+      typeKey: "sleep",
+      name: "睡眠",
+      icon: "bedtime",
+      sortOrder: 0,
+      enabled: true,
+      fields: [],
+    };
+    const temperatureType = {
+      id: "temperature-id",
+      typeKey: "temperature-custom",
+      name: "体温记录",
+      icon: "thermostat",
+      sortOrder: 1,
+      enabled: true,
+      fields: [],
+    };
+    let recordTypes = [sleepType, temperatureType];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (path.startsWith("/api/config?")) return new Response(JSON.stringify({ config }));
+      if (path.startsWith("/api/babies?")) {
+        return new Response(JSON.stringify({ babies: [{ id: "baby-1", name: "团团" }] }));
+      }
+      if (path.startsWith("/api/records?")) return new Response(JSON.stringify({ records: [] }));
+      if (path.startsWith("/api/record-types?")) {
+        return new Response(JSON.stringify({ recordTypes }));
+      }
+      if (path === "/api/record-types/sleep-id" && init?.method === "PATCH") {
+        const body = JSON.parse(typeof init.body === "string" ? init.body : "{}");
+        recordTypes = recordTypes.map((recordType) =>
+          recordType.id === sleepType.id
+            ? { ...recordType, enabled: body.enabled ?? recordType.enabled }
+            : recordType,
+        );
+        return new Response(JSON.stringify({ recordType: recordTypes[0] }));
+      }
+      if (path === "/api/record-types/sleep-id/move") {
+        recordTypes = [recordTypes[1], recordTypes[0]].map((recordType, index) => ({
+          ...recordType,
+          sortOrder: index,
+        }));
+        return new Response(JSON.stringify({ recordTypes }));
+      }
+      if (path === "/api/record-types/temperature-id" && init?.method === "DELETE") {
+        recordTypes = [recordTypes.find((recordType) => recordType.id === sleepType.id)!];
+        return new Response(JSON.stringify({ recordTypes }));
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "记录时间线" });
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    await screen.findByRole("heading", { name: "记录配置" });
+    fireEvent.click(screen.getByRole("button", { name: "停用睡眠" }));
+    await screen.findByRole("button", { name: "启用睡眠" });
+    fireEvent.click(screen.getByRole("button", { name: "启用睡眠" }));
+    await screen.findByRole("button", { name: "停用睡眠" });
+    fireEvent.click(screen.getByRole("button", { name: "下移睡眠" }));
+    await screen.findByRole("button", { name: "上移睡眠" });
+    fireEvent.click(screen.getByRole("button", { name: "删除体温记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "删除体温记录" })).toBeNull());
   });
 
   it("新家庭还没有宝宝时也能从 MUI 主导航进入空记录类型设置", async () => {

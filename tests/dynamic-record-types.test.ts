@@ -324,65 +324,68 @@ describe("动态记录类型 API", () => {
   });
 
   it("记录类型支持编辑、恢复、上下移动和永久删除且不影响已有记录", async () => {
-    const first = await postJson(testServer.base, "/api/record-types", {
+    const sleepTypeResponse = await postJson(testServer.base, "/api/record-types", {
       householdId,
       name: "睡眠",
       icon: "bedtime",
       fields: [],
     });
-    const second = await postJson(testServer.base, "/api/record-types", {
+    const temperatureTypeResponse = await postJson(testServer.base, "/api/record-types", {
       householdId,
       name: "体温记录",
       icon: "thermostat",
       fields: [],
     });
-    const firstDefinition = first.data.recordType as {
+    const sleepTypeDefinition = sleepTypeResponse.data.recordType as {
       id: string;
       typeKey: string;
       name: string;
       icon: string;
     };
-    const secondDefinition = second.data.recordType as { id: string; typeKey: string };
-    const savedRecord = await postJson(testServer.base, "/api/records", {
+    const temperatureTypeDefinition = temperatureTypeResponse.data.recordType as {
+      id: string;
+      typeKey: string;
+    };
+    const savedSleepRecord = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
-      type: firstDefinition.typeKey,
+      type: sleepTypeDefinition.typeKey,
       data: { note: "午睡" },
     });
 
-    const edited = await sendJson(
+    const editedSleepType = await sendJson(
       testServer.base,
-      `/api/record-types/${firstDefinition.id}`,
+      `/api/record-types/${sleepTypeDefinition.id}`,
       { householdId, name: "午睡", icon: "hotel" },
       "PATCH",
     );
-    const disabled = await sendJson(
+    const disabledSleepType = await sendJson(
       testServer.base,
-      `/api/record-types/${firstDefinition.id}`,
+      `/api/record-types/${sleepTypeDefinition.id}`,
       { householdId, enabled: false },
       "PATCH",
     );
-    const restored = await sendJson(
+    const restoredSleepType = await sendJson(
       testServer.base,
-      `/api/record-types/${firstDefinition.id}`,
+      `/api/record-types/${sleepTypeDefinition.id}`,
       { householdId, enabled: true },
       "PATCH",
     );
-    const movedDown = await sendJson(
+    const movedSleepTypeDown = await sendJson(
       testServer.base,
-      `/api/record-types/${firstDefinition.id}/move`,
+      `/api/record-types/${sleepTypeDefinition.id}/move`,
       { householdId, direction: "down" },
       "POST",
     );
-    const movedUp = await sendJson(
+    const movedSleepTypeUp = await sendJson(
       testServer.base,
-      `/api/record-types/${firstDefinition.id}/move`,
+      `/api/record-types/${sleepTypeDefinition.id}/move`,
       { householdId, direction: "up" },
       "POST",
     );
-    const deleted = await sendJson(
+    const deletedTemperatureType = await sendJson(
       testServer.base,
-      `/api/record-types/${secondDefinition.id}`,
+      `/api/record-types/${temperatureTypeDefinition.id}`,
       { householdId },
       "DELETE",
     );
@@ -392,29 +395,32 @@ describe("动态记录类型 API", () => {
       `/api/records?householdId=${householdId}&babyId=${babyId}`,
     );
 
-    expect(edited.status).toBe(200);
-    expect(edited.data.recordType).toMatchObject({ name: "午睡", icon: "hotel" });
-    expect(disabled.data.recordType).toMatchObject({ enabled: false });
-    expect(restored.data.recordType).toMatchObject({ enabled: true });
-    expect(movedDown.status).toBe(200);
-    expect(movedUp.status).toBe(200);
+    expect(editedSleepType.status).toBe(200);
+    expect(editedSleepType.data.recordType).toMatchObject({ name: "午睡", icon: "hotel" });
+    expect(disabledSleepType.data.recordType).toMatchObject({ enabled: false });
+    expect(restoredSleepType.data.recordType).toMatchObject({ enabled: true });
+    expect(movedSleepTypeDown.status).toBe(200);
+    expect(movedSleepTypeUp.status).toBe(200);
     const typeIndex = (types: { id: string }[], id: string) =>
       types.findIndex((recordType) => recordType.id === id);
-    expect(typeIndex(movedDown.data.recordTypes, firstDefinition.id)).toBeGreaterThan(
-      typeIndex(movedDown.data.recordTypes, secondDefinition.id),
+    expect(typeIndex(movedSleepTypeDown.data.recordTypes, sleepTypeDefinition.id)).toBeGreaterThan(
+      typeIndex(movedSleepTypeDown.data.recordTypes, temperatureTypeDefinition.id),
     );
-    expect(typeIndex(movedUp.data.recordTypes, firstDefinition.id)).toBeLessThan(
-      typeIndex(movedUp.data.recordTypes, secondDefinition.id),
+    expect(typeIndex(movedSleepTypeUp.data.recordTypes, sleepTypeDefinition.id)).toBeLessThan(
+      typeIndex(movedSleepTypeUp.data.recordTypes, temperatureTypeDefinition.id),
     );
-    expect(deleted.status).toBe(200);
+    expect(deletedTemperatureType.status).toBe(200);
     expect(catalog.data.recordTypes).toContainEqual(
-      expect.objectContaining({ id: firstDefinition.id }),
+      expect.objectContaining({ id: sleepTypeDefinition.id }),
     );
     expect(catalog.data.recordTypes).not.toContainEqual(
-      expect.objectContaining({ id: secondDefinition.id }),
+      expect.objectContaining({ id: temperatureTypeDefinition.id }),
     );
     expect(records.data.records).toContainEqual(
-      expect.objectContaining({ id: savedRecord.data.record.id, type: firstDefinition.typeKey }),
+      expect.objectContaining({
+        id: savedSleepRecord.data.record.id,
+        type: sleepTypeDefinition.typeKey,
+      }),
     );
   });
 });
