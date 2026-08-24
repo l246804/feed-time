@@ -1,7 +1,28 @@
 import { Button } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
 import { Select } from "@base-ui/react/select";
-import { useEffect, useState, type FormEvent } from "react";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutlined";
+import BrightnessAutoIcon from "@mui/icons-material/BrightnessAuto";
+import DarkModeIcon from "@mui/icons-material/DarkMode";
+import LightModeIcon from "@mui/icons-material/LightMode";
+import ListAltIcon from "@mui/icons-material/ListAlt";
+import SettingsIcon from "@mui/icons-material/Settings";
+import {
+  BottomNavigation as MuiBottomNavigation,
+  BottomNavigationAction,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Paper,
+  Tooltip,
+  useMediaQuery,
+} from "@mui/material";
+import { useColorScheme, useTheme } from "@mui/material/styles";
+import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import {
   ApiError,
   clearSession,
@@ -24,6 +45,7 @@ import AppPage from "./components/AppPage";
 import RecordTimeline from "./components/RecordTimeline";
 import RecordTypeEditorView from "./components/RecordTypeEditorView";
 import SettingsView from "./components/SettingsView";
+import AppThemeProvider from "./AppThemeProvider";
 import type {
   Baby,
   HouseholdConfig,
@@ -33,18 +55,7 @@ import type {
   Session,
 } from "./types/app";
 
-type ThemeMode = "light" | "dark";
 type AppView = "timeline" | "settings";
-
-function getInitialTheme(): ThemeMode {
-  if (typeof window === "undefined") return "light";
-  const saved = window.localStorage.getItem("feedtime.theme");
-  if (saved === "dark" || saved === "light") return saved;
-  const prefersDark =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches;
-  return prefersDark ? "dark" : "light";
-}
 
 const RECORD_FLOW_QUERY = "new-record";
 const RECORD_TYPE_EDITOR_QUERY = "new-record-type";
@@ -117,18 +128,51 @@ function recordFlowUrl(open: boolean): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-function ThemeToggle({ theme, onChange }: { theme: ThemeMode; onChange: () => void }) {
-  const nextLabel = theme === "dark" ? "切换到浅色模式" : "切换到深色模式";
+const THEME_MODE_LABELS = {
+  system: "跟随系统",
+  light: "浅色",
+  dark: "深色",
+} as const;
+
+function ThemeModeSelector() {
+  const { mode = "system", setMode, systemMode } = useColorScheme();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const effectiveMode = mode === "system" ? systemMode : mode;
+
+  useEffect(() => {
+    document.documentElement.dataset.themeMode = mode;
+    document.documentElement.classList.toggle("dark", effectiveMode === "dark");
+  }, [effectiveMode, mode]);
+
+  const ModeIcon =
+    mode === "system" ? BrightnessAutoIcon : mode === "dark" ? DarkModeIcon : LightModeIcon;
+
   return (
-    <Button
-      aria-label={nextLabel}
-      className="icon-button"
-      data-testid="theme-toggle"
-      onClick={onChange}
-      type="button"
-    >
-      <span aria-hidden="true" className={theme === "dark" ? "i-lucide-sun" : "i-lucide-moon"} />
-    </Button>
+    <>
+      <Tooltip title="选择主题模式">
+        <IconButton
+          aria-label={`主题模式：${THEME_MODE_LABELS[mode]}`}
+          color="inherit"
+          onClick={(event: MouseEvent<HTMLElement>) => setAnchor(event.currentTarget)}
+        >
+          <ModeIcon />
+        </IconButton>
+      </Tooltip>
+      <Menu anchorEl={anchor} onClose={() => setAnchor(null)} open={Boolean(anchor)}>
+        {(Object.keys(THEME_MODE_LABELS) as Array<keyof typeof THEME_MODE_LABELS>).map((option) => (
+          <MenuItem
+            key={option}
+            onClick={() => {
+              setMode(option);
+              setAnchor(null);
+            }}
+            selected={mode === option}
+          >
+            {THEME_MODE_LABELS[option]}
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
   );
 }
 
@@ -460,20 +504,16 @@ function AppTopBar({
   session,
   babies,
   babyId,
-  theme,
   onBabyChange,
   onAddBaby,
   onSignOut,
-  onThemeChange,
 }: {
   session: Session | null;
   babies: Baby[];
   babyId: string | null;
-  theme: ThemeMode;
   onBabyChange: (id: string) => void;
   onAddBaby: () => void;
   onSignOut: () => void;
-  onThemeChange: () => void;
 }) {
   return (
     <header className="top-bar">
@@ -512,7 +552,7 @@ function AppTopBar({
             <span aria-hidden="true" className="i-lucide-log-out" />
           </Button>
         )}
-        <ThemeToggle onChange={onThemeChange} theme={theme} />
+        <ThemeModeSelector />
       </div>
     </header>
   );
@@ -527,47 +567,102 @@ function BottomNavigation({
   onAdd: () => void;
   onViewChange: (view: AppView) => void;
 }) {
-  const items: Array<{
-    label: string;
-    icon: string;
-    active: boolean;
-    onClick: () => void;
-  }> = [
-    {
-      label: "记录",
-      icon: "i-lucide-list",
-      active: view === "timeline",
-      onClick: () => onViewChange("timeline"),
-    },
-    { label: "新增", icon: "i-lucide-plus", active: false, onClick: onAdd },
-    {
-      label: "设置",
-      icon: "i-lucide-settings",
-      active: view === "settings",
-      onClick: () => onViewChange("settings"),
-    },
-  ];
+  const items = navigationItems(view, onAdd, onViewChange);
   return (
-    <nav aria-label="底部导航" className="bottom-navigation">
-      {items.map((item) => (
-        <Button
-          aria-current={item.active ? "page" : undefined}
-          aria-label={item.label}
-          className={item.active ? "bottom-nav-item bottom-nav-item-active" : "bottom-nav-item"}
-          key={item.label}
-          onClick={item.onClick}
-          type="button"
-        >
-          <span aria-hidden="true" className={item.icon} />
-          <span>{item.label}</span>
-        </Button>
-      ))}
-    </nav>
+    <Paper
+      aria-label="底部导航"
+      component="nav"
+      elevation={8}
+      sx={{ bottom: 0, left: 0, pb: "env(safe-area-inset-bottom)", position: "fixed", right: 0 }}
+    >
+      <MuiBottomNavigation showLabels value={view}>
+        {items.map((item) => (
+          <BottomNavigationAction
+            aria-current={item.selected ? "page" : undefined}
+            icon={item.icon}
+            key={item.value}
+            label={item.label}
+            onClick={item.onClick}
+            value={item.value}
+          />
+        ))}
+      </MuiBottomNavigation>
+    </Paper>
   );
 }
 
-export default function App() {
-  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+function navigationItems(view: AppView, onAdd: () => void, onViewChange: (view: AppView) => void) {
+  return [
+    {
+      value: "timeline",
+      label: "记录",
+      icon: <ListAltIcon />,
+      selected: view === "timeline",
+      onClick: () => onViewChange("timeline"),
+    },
+    {
+      value: "add",
+      label: "新增",
+      icon: <AddCircleOutlineIcon />,
+      selected: false,
+      onClick: onAdd,
+    },
+    {
+      value: "settings",
+      label: "设置",
+      icon: <SettingsIcon />,
+      selected: view === "settings",
+      onClick: () => onViewChange("settings"),
+    },
+  ];
+}
+
+function WideNavigation({
+  view,
+  onAdd,
+  onViewChange,
+}: {
+  view: AppView;
+  onAdd: () => void;
+  onViewChange: (view: AppView) => void;
+}) {
+  const items = navigationItems(view, onAdd, onViewChange);
+  return (
+    <Paper
+      aria-label="主导航"
+      component="nav"
+      elevation={0}
+      sx={{
+        borderRight: 1,
+        borderColor: "divider",
+        bottom: 0,
+        left: 0,
+        position: "fixed",
+        top: 64,
+        width: 184,
+        zIndex: 2,
+      }}
+    >
+      <List sx={{ px: 1, py: 2 }}>
+        {items.map((item) => (
+          <ListItemButton
+            aria-current={item.selected ? "page" : undefined}
+            key={item.value}
+            onClick={item.onClick}
+            selected={item.selected}
+          >
+            <ListItemIcon>{item.icon}</ListItemIcon>
+            <ListItemText primary={item.label} />
+          </ListItemButton>
+        ))}
+      </List>
+    </Paper>
+  );
+}
+
+function AppContent() {
+  const muiTheme = useTheme();
+  const wide = useMediaQuery(muiTheme.breakpoints.up("md"));
   const [session, setSession] = useState<Session | null>(loadSession);
   const [config, setConfig] = useState<HouseholdConfig | null>(null);
   const [recordTypes, setRecordTypes] = useState<RecordTypeDefinition[]>([]);
@@ -585,11 +680,6 @@ export default function App() {
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [contextError, setContextError] = useState("");
   const [recordsError, setRecordsError] = useState("");
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    window.localStorage.setItem("feedtime.theme", theme);
-  }, [theme]);
 
   useEffect(() => {
     function syncLocation(): void {
@@ -818,9 +908,7 @@ export default function App() {
           onBabyChange={() => undefined}
           onAddBaby={() => undefined}
           onSignOut={() => undefined}
-          onThemeChange={() => setTheme(theme === "dark" ? "light" : "dark")}
           session={null}
-          theme={theme}
         />
         <OnboardingView onComplete={completeOnboarding} />
       </div>
@@ -912,11 +1000,9 @@ export default function App() {
         }}
         onAddBaby={() => setBabyDialogOpen(true)}
         onSignOut={signOut}
-        onThemeChange={() => setTheme(theme === "dark" ? "light" : "dark")}
         session={session}
-        theme={theme}
       />
-      <main className="app-content" id="main-content">
+      <main className={wide ? "app-content app-content-wide" : "app-content"} id="main-content">
         {loadingContext && <div className="loading-state">正在加载家庭数据…</div>}
         {contextError && (
           <p className="error-message" role="alert">
@@ -990,9 +1076,13 @@ export default function App() {
         )}
       </main>
 
-      {config && babyId && (
-        <BottomNavigation onAdd={openRecordFlow} onViewChange={changeMainView} view={view} />
-      )}
+      {config &&
+        babyId &&
+        (wide ? (
+          <WideNavigation onAdd={openRecordFlow} onViewChange={changeMainView} view={view} />
+        ) : (
+          <BottomNavigation onAdd={openRecordFlow} onViewChange={changeMainView} view={view} />
+        ))}
 
       <AddBabyDialog
         onCreated={(baby) => {
@@ -1005,5 +1095,13 @@ export default function App() {
         session={session}
       />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppThemeProvider>
+      <AppContent />
+    </AppThemeProvider>
   );
 }

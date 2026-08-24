@@ -66,9 +66,9 @@ describe("生产服务冒烟", () => {
     expect(html).not.toContain("serviceWorker");
   });
 
-  it("UnoCSS 图标规则已生成且不依赖旧组件库样式", async () => {
+  it("未迁移界面的 UnoCSS 图标仍可与 MUI 外壳共存", async () => {
     const css = await (await fetch(`${testServer.base}/assets/uno.css`)).text();
-    expect(css).toContain("i-lucide-settings");
+    expect(css).toContain("i-lucide-log-out");
     expect(css).not.toContain("varlet");
   });
 });

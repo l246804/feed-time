@@ -279,6 +279,13 @@ button:disabled {
   padding: 2rem 0 calc(5.5rem + env(safe-area-inset-bottom));
 }
 
+.app-content-wide {
+  width: min(calc(100% - 216px), 58rem);
+  margin-right: auto;
+  margin-left: calc(184px + max(1rem, (100vw - 184px - 58rem) / 2));
+  padding-bottom: 2rem;
+}
+
 .app-page {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);

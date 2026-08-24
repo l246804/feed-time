@@ -4,8 +4,8 @@
 
 ## 技术栈
 
-- 前端：React 19 + TypeScript + Base UI (`@base-ui/react`) + UnoCSS
-- 图标：UnoCSS `preset-icons` + Iconify Lucide 图标集
+- 前端：React 19 + TypeScript + Material UI v9 应用外壳；尚未迁移的页面暂时继续使用 Base UI 与 UnoCSS
+- 图标与日期时间：Material Icons + MUI X Community 日期时间选择器；旧页面图标暂时继续使用 Iconify Lucide
 - 后端：Nitro v3 + H3，服务端代码统一位于根目录 `server/`
 - 数据：Nitro Database + SQLite；版本化迁移会保留旧版记录、修订版本和状态
 - 构建与测试：Vite+ (`vp`)、Oxlint/Oxfmt、Vitest、Testing Library
