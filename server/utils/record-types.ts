@@ -287,7 +287,15 @@ interface NormalizedFieldInput {
   required: boolean;
   unit?: string;
   step?: number;
-  options: string[];
+  defaultValue?: string | number;
+  options: NormalizedOptionInput[];
+}
+
+interface NormalizedOptionInput {
+  optionKey?: string;
+  label: string;
+  enabled: boolean;
+  isDefault: boolean;
 }
 
 function rowsOf<T>(result: unknown): T[] {
@@ -474,6 +482,14 @@ async function insertTypeSeed(
   if (!type) throw new Error("记录类型初始化后无法读取");
 
   for (const [fieldOrder, field] of seed.fields.entries()) {
+    const seedOptions = (field.options ?? []).map((option) => {
+      const label = typeof option === "string" ? option : option.label;
+      const optionKey = typeof option === "string" ? undefined : option.optionKey;
+      return { label, optionKey };
+    });
+    const defaultOption = seedOptions.find(
+      (option) => option.optionKey === field.defaultValue || option.label === field.defaultValue,
+    );
     await db.sql`
       INSERT OR IGNORE INTO record_field_definition
         (id, record_type_id, field_key, name, kind, required, unit, step, default_value,
@@ -481,7 +497,11 @@ async function insertTypeSeed(
       VALUES (
         ${randomUUID()}, ${type.id}, ${field.fieldKey}, ${field.name}, ${field.kind},
         ${field.required === true ? 1 : 0}, ${field.unit ?? null}, ${field.step ?? null},
-        ${field.defaultValue === undefined ? null : String(field.defaultValue)},
+        ${
+          field.defaultValue === undefined
+            ? (defaultOption?.optionKey ?? defaultOption?.label ?? null)
+            : String(field.defaultValue)
+        },
         ${fieldOrder}, 1, ${now}, ${now}
       )
     `;
@@ -492,10 +512,9 @@ async function insertTypeSeed(
       `,
     )[0];
     if (!insertedField) throw new Error("记录字段初始化后无法读取");
-    for (const [optionOrder, option] of (field.options ?? []).entries()) {
-      const label = typeof option === "string" ? option : option.label;
-      const optionKey =
-        typeof option === "string" ? `option_${field.fieldKey}_${optionOrder}` : option.optionKey;
+    for (const [optionOrder, option] of seedOptions.entries()) {
+      const label = option.label;
+      const optionKey = option.optionKey ?? `option_${field.fieldKey}_${optionOrder}`;
       const existingOption = rowsOf<{ id: string }>(
         await db.sql`
           SELECT id FROM record_field_option
@@ -511,7 +530,13 @@ async function insertTypeSeed(
            created_at, updated_at)
         VALUES (
           ${randomUUID()}, ${insertedField.id}, ${optionKey}, ${label}, ${optionOrder}, 1,
-          ${field.defaultValue === label || field.defaultValue === optionKey ? 1 : 0}, ${now}, ${now}
+          ${
+            field.defaultValue === label ||
+            field.defaultValue === optionKey ||
+            (field.defaultValue === undefined && defaultOption?.label === label)
+              ? 1
+              : 0
+          }, ${now}, ${now}
         )
       `;
     }
@@ -604,20 +629,101 @@ function positiveNumber(value: unknown, label: string): number | undefined {
   return value;
 }
 
-function normalizeOptions(value: unknown, fieldName: string): string[] {
+function normalizeOptions(value: unknown, fieldName: string): NormalizedOptionInput[] {
   if (!Array.isArray(value)) {
     throw createError({ statusCode: 400, statusMessage: `${fieldName}必须填写字典选项` });
   }
-  const options = value.map((option) =>
-    requireText(typeof option === "string" ? option : asBody(option).label, `${fieldName}字典选项`),
-  );
+  const options = value.map((rawOption) => {
+    const option = typeof rawOption === "string" ? {} : asBody(rawOption);
+    const label = requireText(
+      typeof rawOption === "string" ? rawOption : option.label,
+      `${fieldName}字典选项`,
+    );
+    const optionKey = optionalText(option.optionKey, `${fieldName}字典选项标识`);
+    return {
+      ...(optionKey === undefined ? {} : { optionKey }),
+      label,
+      enabled: optionalBoolean(option.enabled, `${fieldName}字典选项启用状态`) ?? true,
+      isDefault: optionalBoolean(option.isDefault, `${fieldName}字典默认选项`) ?? false,
+    };
+  });
   if (options.length === 0) {
     throw createError({ statusCode: 400, statusMessage: `${fieldName}至少需要一个字典选项` });
   }
-  if (new Set(options).size !== options.length) {
+  if (new Set(options.map((option) => option.label)).size !== options.length) {
     throw createError({ statusCode: 400, statusMessage: `${fieldName}字典选项不能重复` });
   }
+  const explicitKeys = options.flatMap((option) => (option.optionKey ? [option.optionKey] : []));
+  if (new Set(explicitKeys).size !== explicitKeys.length) {
+    throw createError({ statusCode: 400, statusMessage: `${fieldName}字典选项标识不能重复` });
+  }
+  if (options.filter((option) => option.isDefault).length > 1) {
+    throw createError({ statusCode: 400, statusMessage: `${fieldName}只能设置一个默认选项` });
+  }
+  if (options.some((option) => option.isDefault && !option.enabled)) {
+    throw createError({ statusCode: 400, statusMessage: `${fieldName}默认选项必须处于启用状态` });
+  }
   return options;
+}
+
+function optionalNonNegativeNumber(value: unknown, label: string): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw createError({ statusCode: 400, statusMessage: `${label}必须是大于等于 0 的数字` });
+  }
+  return value;
+}
+
+function normalizeDefaultValue(
+  value: unknown,
+  kind: RecordFieldKind,
+  step: number | undefined,
+  options: NormalizedOptionInput[],
+  fieldName: string,
+): string | number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (kind === "number") {
+    const numberValue = optionalNonNegativeNumber(value, `${fieldName}默认值`);
+    if (numberValue === undefined) return undefined;
+    if (step !== undefined && !followsStep(numberValue, step)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `${fieldName}默认值必须按 ${step} 步进填写`,
+      });
+    }
+    return numberValue;
+  }
+  const textValue = requireText(value, `${fieldName}默认值`);
+  if (kind === "dictionary") {
+    const matching = options.find(
+      (option) => option.optionKey === textValue || option.label === textValue,
+    );
+    if (!matching) {
+      throw createError({ statusCode: 400, statusMessage: `${fieldName}默认值必须是有效字典选项` });
+    }
+    return matching.optionKey ?? matching.label;
+  }
+  return textValue;
+}
+
+function normalizeFieldInput(value: unknown): NormalizedFieldInput {
+  const input = asBody(value);
+  const name = requireText(input.name, "字段名称");
+  const kind = validateFieldKind(input.kind);
+  const required = optionalBoolean(input.required, "字段必填状态") ?? false;
+  const unit = kind === "number" ? optionalText(input.unit, "数值单位") : undefined;
+  const step = kind === "number" ? (positiveNumber(input.step, "数值步进") ?? 1) : undefined;
+  const options = kind === "dictionary" ? normalizeOptions(input.options, name) : [];
+  const defaultValue = normalizeDefaultValue(input.defaultValue, kind, step, options, name);
+  return {
+    name,
+    kind,
+    required,
+    ...(unit === undefined ? {} : { unit }),
+    ...(step === undefined ? {} : { step }),
+    ...(defaultValue === undefined ? {} : { defaultValue }),
+    options,
+  };
 }
 
 function normalizeFields(value: unknown): NormalizedFieldInput[] {
@@ -627,24 +733,7 @@ function normalizeFields(value: unknown): NormalizedFieldInput[] {
   if (value.length > 20) {
     throw createError({ statusCode: 400, statusMessage: "每个记录类型最多包含 20 个字段" });
   }
-  const fields = value.map((raw) => {
-    const input = asBody(raw);
-    const name = requireText(input.name, "字段名称");
-    const kind = validateFieldKind(input.kind);
-    const required = optionalBoolean(input.required, "字段必填状态") ?? false;
-    return {
-      name,
-      kind,
-      required,
-      ...(kind === "number"
-        ? {
-            unit: optionalText(input.unit, "数值单位"),
-            step: positiveNumber(input.step, "数值步进") ?? 1,
-          }
-        : {}),
-      options: kind === "dictionary" ? normalizeOptions(input.options, name) : [],
-    };
-  });
+  const fields = value.map((raw) => normalizeFieldInput(raw));
   const names = fields.map((field) => field.name);
   if (new Set(names).size !== names.length) {
     throw createError({ statusCode: 400, statusMessage: "同一记录类型内字段名称不能重复" });
@@ -693,18 +782,26 @@ export async function createRecordType(
            sort_order, enabled, created_at, updated_at)
         VALUES (
           ${fieldId}, ${typeId}, ${fieldKey}, ${field.name}, ${field.kind},
-          ${field.required ? 1 : 0}, ${field.unit ?? null}, ${field.step ?? null}, null,
+          ${field.required ? 1 : 0}, ${field.unit ?? null}, ${field.step ?? null},
+          ${field.defaultValue === undefined ? null : String(field.defaultValue)},
           ${fieldOrder}, 1, ${now}, ${now}
         )
       `;
-      for (const [optionOrder, label] of field.options.entries()) {
+      for (const [optionOrder, option] of field.options.entries()) {
+        const optionKey = option.optionKey ?? generatedKey("option");
         await db.sql`
           INSERT INTO record_field_option
             (id, record_field_id, option_key, label, sort_order, enabled, is_default,
              created_at, updated_at)
           VALUES (
-            ${randomUUID()}, ${fieldId}, ${generatedKey("option")}, ${label}, ${optionOrder},
-            1, 0, ${now}, ${now}
+            ${randomUUID()}, ${fieldId}, ${optionKey}, ${option.label}, ${optionOrder},
+            ${option.enabled ? 1 : 0}, ${
+              option.isDefault ||
+              field.defaultValue === option.label ||
+              field.defaultValue === optionKey
+                ? 1
+                : 0
+            }, ${now}, ${now}
           )
         `;
       }
@@ -840,8 +937,16 @@ export async function deleteRecordType(
 
 interface OwnedFieldRow {
   id: string;
+  record_type_id: string;
   type_key: string;
+  field_key: string;
+  name: string;
   kind: string;
+  required: number;
+  unit: string | null;
+  step: number | null;
+  default_value: string | null;
+  sort_order: number;
   enabled: number;
 }
 
@@ -849,19 +954,123 @@ interface OwnedOptionRow {
   id: string;
   record_field_id: string;
   type_key: string;
+  field_kind: string;
+  option_key: string;
+  label: string;
+  sort_order: number;
   enabled: number;
   field_enabled: number;
+  is_default: number;
 }
 
-export async function updateRecordField(
-  householdId: string,
-  id: string,
-  input: { enabled?: unknown },
-): Promise<RecordTypeDefinition> {
-  await ensureHouseholdRecordTypes(householdId);
+function hasInput(input: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(input, key);
+}
+
+function hasDefinedInput(input: Record<string, unknown>, key: string): boolean {
+  return hasInput(input, key) && input[key] !== undefined;
+}
+
+function assertEditableRecordType(typeKey: string): void {
+  if (isReadOnlyLegacyRecordType(typeKey)) {
+    throw createError({ statusCode: 400, statusMessage: "旧版记录类型只用于查看历史" });
+  }
+}
+
+function normalizedOptionsFromRows(rows: OwnedOptionRow[]): NormalizedOptionInput[] {
+  return rows.map((row) => ({
+    optionKey: row.option_key,
+    label: row.label,
+    enabled: row.enabled === 1,
+    isDefault: row.is_default === 1,
+  }));
+}
+
+async function insertNormalizedField(
+  db: AppDatabase,
+  recordTypeId: string,
+  field: NormalizedFieldInput,
+  sortOrder: number,
+  now: string,
+  fieldKey = generatedKey("field"),
+): Promise<string> {
+  const fieldId = randomUUID();
+  const persistedOptions = field.options.map((option) => ({
+    ...option,
+    optionKey: option.optionKey ?? generatedKey("option"),
+  }));
+  const defaultOption =
+    field.kind === "dictionary"
+      ? persistedOptions.find(
+          (option) =>
+            option.isDefault ||
+            option.optionKey === field.defaultValue ||
+            option.label === field.defaultValue,
+        )
+      : undefined;
+  const persistedDefault =
+    defaultOption?.optionKey ??
+    (field.defaultValue === undefined ? null : String(field.defaultValue));
+  await db.sql`
+    INSERT INTO record_field_definition
+      (id, record_type_id, field_key, name, kind, required, unit, step, default_value,
+       sort_order, enabled, created_at, updated_at)
+    VALUES (
+      ${fieldId}, ${recordTypeId}, ${fieldKey}, ${field.name}, ${field.kind},
+      ${field.required ? 1 : 0}, ${field.unit ?? null}, ${field.step ?? null},
+      ${persistedDefault}, ${sortOrder}, 1, ${now}, ${now}
+    )
+  `;
+  for (const [optionOrder, option] of persistedOptions.entries()) {
+    await db.sql`
+      INSERT INTO record_field_option
+        (id, record_field_id, option_key, label, sort_order, enabled, is_default,
+         created_at, updated_at)
+      VALUES (
+        ${randomUUID()}, ${fieldId}, ${option.optionKey}, ${option.label}, ${optionOrder},
+        ${option.enabled ? 1 : 0},
+        ${option.isDefault || option.optionKey === persistedDefault ? 1 : 0}, ${now}, ${now}
+      )
+    `;
+  }
+  return fieldId;
+}
+
+async function rewriteRecordFieldOrder(
+  db: AppDatabase,
+  recordTypeId: string,
+  orderedFieldIds: string[],
+  now: string,
+): Promise<void> {
+  for (const [sortOrder, fieldId] of orderedFieldIds.entries()) {
+    await db.sql`
+      UPDATE record_field_definition
+      SET sort_order = ${sortOrder}, updated_at = ${now}
+      WHERE id = ${fieldId} AND record_type_id = ${recordTypeId}
+    `;
+  }
+}
+
+async function rewriteRecordFieldOptionOrder(
+  db: AppDatabase,
+  recordFieldId: string,
+  orderedOptionIds: string[],
+  now: string,
+): Promise<void> {
+  for (const [sortOrder, optionId] of orderedOptionIds.entries()) {
+    await db.sql`
+      UPDATE record_field_option
+      SET sort_order = ${sortOrder}, updated_at = ${now}
+      WHERE id = ${optionId} AND record_field_id = ${recordFieldId}
+    `;
+  }
+}
+
+async function getOwnedField(householdId: string, id: string): Promise<OwnedFieldRow> {
   const existing = rowsOf<OwnedFieldRow>(
     await getDb().sql`
-      SELECT f.id, t.type_key, f.kind, f.enabled
+      SELECT f.id, f.record_type_id, t.type_key, f.field_key, f.name, f.kind, f.required,
+             f.unit, f.step, f.default_value, f.sort_order, f.enabled
       FROM record_field_definition f
       JOIN record_type_definition t ON t.id = f.record_type_id
       WHERE f.id = ${id} AND t.household_id = ${householdId}
@@ -869,45 +1078,16 @@ export async function updateRecordField(
     `,
   )[0];
   if (!existing) throwNotFound("记录字段不存在");
-  if (isReadOnlyLegacyRecordType(existing.type_key)) {
-    throw createError({ statusCode: 400, statusMessage: "旧版记录字段只用于查看历史" });
-  }
-  const enabled = optionalBoolean(input.enabled, "记录字段启用状态") ?? existing.enabled === 1;
-  if (enabled && existing.enabled === 0 && existing.kind === "dictionary") {
-    const enabledOptions =
-      rowsOf<{ count: number }>(
-        await getDb().sql`
-          SELECT COUNT(*) AS count
-          FROM record_field_option
-          WHERE record_field_id = ${id} AND enabled = 1
-        `,
-      )[0]?.count ?? 0;
-    if (enabledOptions === 0) {
-      throw createError({
-        statusCode: 400,
-        statusMessage: "字典字段至少需要一个启用选项",
-      });
-    }
-  }
-  await getDb().sql`
-    UPDATE record_field_definition
-    SET enabled = ${enabled ? 1 : 0}, updated_at = ${new Date().toISOString()}
-    WHERE id = ${id}
-  `;
-  const updated = await getRecordType(householdId, existing.type_key);
-  if (!updated) throw new Error("记录字段更新后无法读取类型");
-  return updated;
+  assertEditableRecordType(existing.type_key);
+  return existing;
 }
 
-export async function updateRecordFieldOption(
-  householdId: string,
-  id: string,
-  input: { enabled?: unknown },
-): Promise<RecordTypeDefinition> {
-  await ensureHouseholdRecordTypes(householdId);
+async function getOwnedOption(householdId: string, id: string): Promise<OwnedOptionRow> {
   const existing = rowsOf<OwnedOptionRow>(
     await getDb().sql`
-      SELECT o.id, o.record_field_id, t.type_key, o.enabled, f.enabled AS field_enabled
+      SELECT o.id, o.record_field_id, t.type_key, f.kind AS field_kind,
+             o.option_key, o.label, o.sort_order, o.enabled, f.enabled AS field_enabled,
+             o.is_default
       FROM record_field_option o
       JOIN record_field_definition f ON f.id = o.record_field_id
       JOIN record_type_definition t ON t.id = f.record_type_id
@@ -916,19 +1096,358 @@ export async function updateRecordFieldOption(
     `,
   )[0];
   if (!existing) throwNotFound("字典选项不存在");
-  if (isReadOnlyLegacyRecordType(existing.type_key)) {
-    throw createError({ statusCode: 400, statusMessage: "旧版字典选项只用于查看历史" });
+  assertEditableRecordType(existing.type_key);
+  if (existing.field_kind !== "dictionary") {
+    throw createError({ statusCode: 400, statusMessage: "只有字典字段可以编辑选项" });
   }
+  return existing;
+}
+
+export async function createRecordField(
+  householdId: string,
+  input: {
+    recordTypeId: unknown;
+    name: unknown;
+    kind: unknown;
+    required?: unknown;
+    unit?: unknown;
+    step?: unknown;
+    defaultValue?: unknown;
+    options?: unknown;
+  },
+): Promise<RecordTypeDefinition> {
+  await ensureHouseholdRecordTypes(householdId);
+  const recordTypeId = requireText(input.recordTypeId, "recordTypeId");
+  const type = rowsOf<TypeRow>(
+    await getDb().sql`
+      SELECT id, type_key, name, icon, sort_order, enabled
+      FROM record_type_definition
+      WHERE id = ${recordTypeId} AND household_id = ${householdId}
+      LIMIT 1
+    `,
+  )[0];
+  if (!type) throwNotFound("记录类型不存在");
+  assertEditableRecordType(type.type_key);
+  const field = normalizeFieldInput(input);
+  const now = new Date().toISOString();
+  await withTransaction(async (db) => {
+    const sortOrder =
+      rowsOf<{ next_order: number }>(
+        await db.sql`
+          SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+          FROM record_field_definition WHERE record_type_id = ${recordTypeId}
+        `,
+      )[0]?.next_order ?? 0;
+    await insertNormalizedField(db, recordTypeId, field, sortOrder, now);
+  });
+  const updated = await getRecordType(householdId, type.type_key);
+  if (!updated) throw new Error("记录字段创建后无法读取类型");
+  return updated;
+}
+
+export async function updateRecordField(
+  householdId: string,
+  id: string,
+  input: {
+    enabled?: unknown;
+    name?: unknown;
+    kind?: unknown;
+    required?: unknown;
+    unit?: unknown;
+    step?: unknown;
+    defaultValue?: unknown;
+    options?: unknown;
+  },
+): Promise<RecordTypeDefinition> {
+  await ensureHouseholdRecordTypes(householdId);
+  const existing = await getOwnedField(householdId, id);
+  const enabled = optionalBoolean(input.enabled, "记录字段启用状态") ?? existing.enabled === 1;
+  const hasDefinitionPatch = Object.keys(input).some(
+    (key) =>
+      ["name", "kind", "required", "unit", "step", "defaultValue", "options"].includes(key) &&
+      input[key as keyof typeof input] !== undefined,
+  );
+  if (!hasDefinitionPatch) {
+    if (enabled && existing.enabled === 0 && existing.kind === "dictionary") {
+      const enabledOptions =
+        rowsOf<{ count: number }>(
+          await getDb().sql`
+            SELECT COUNT(*) AS count FROM record_field_option
+            WHERE record_field_id = ${id} AND enabled = 1
+          `,
+        )[0]?.count ?? 0;
+      if (enabledOptions === 0) {
+        throw createError({ statusCode: 400, statusMessage: "字典字段至少需要一个启用选项" });
+      }
+    }
+    await getDb().sql`
+      UPDATE record_field_definition
+      SET enabled = ${enabled ? 1 : 0}, updated_at = ${new Date().toISOString()}
+      WHERE id = ${id}
+    `;
+    const updated = await getRecordType(householdId, existing.type_key);
+    if (!updated) throw new Error("记录字段更新后无法读取类型");
+    return updated;
+  }
+
+  const currentOptions = rowsOf<OwnedOptionRow>(
+    await getDb().sql`
+      SELECT o.id, o.record_field_id, t.type_key, f.kind AS field_kind,
+             o.option_key, o.label, o.sort_order, o.enabled, f.enabled AS field_enabled,
+             o.is_default
+      FROM record_field_option o
+      JOIN record_field_definition f ON f.id = o.record_field_id
+      JOIN record_type_definition t ON t.id = f.record_type_id
+      WHERE o.record_field_id = ${id} AND t.household_id = ${householdId}
+      ORDER BY o.sort_order ASC, o.label ASC
+    `,
+  );
+  const rawField = {
+    name: hasDefinedInput(input, "name") ? input.name : existing.name,
+    kind: hasDefinedInput(input, "kind") ? input.kind : existing.kind,
+    required: hasDefinedInput(input, "required") ? input.required : existing.required === 1,
+    unit: hasDefinedInput(input, "unit") ? input.unit : existing.unit,
+    step: hasDefinedInput(input, "step") ? input.step : existing.step,
+    defaultValue: hasDefinedInput(input, "defaultValue")
+      ? input.defaultValue
+      : hasDefinedInput(input, "kind") && input.kind !== existing.kind
+        ? undefined
+        : parseDefaultValue(existing),
+    options: hasDefinedInput(input, "options")
+      ? input.options
+      : normalizedOptionsFromRows(currentOptions),
+  };
+  const field = normalizeFieldInput(rawField);
+  const kindChanged = field.kind !== existing.kind;
+  const now = new Date().toISOString();
+  await withTransaction(async (db) => {
+    if (kindChanged) {
+      await db.sql`DELETE FROM record_field_definition WHERE id = ${id}`;
+      await insertNormalizedField(db, existing.record_type_id, field, existing.sort_order, now);
+      return;
+    }
+    const persistedOptions = field.options.map((option) => ({
+      ...option,
+      optionKey: option.optionKey ?? generatedKey("option"),
+    }));
+    const defaultOption =
+      field.kind === "dictionary"
+        ? persistedOptions.find(
+            (option) =>
+              option.isDefault ||
+              option.optionKey === field.defaultValue ||
+              option.label === field.defaultValue,
+          )
+        : undefined;
+    const persistedDefault =
+      defaultOption?.optionKey ??
+      (field.defaultValue === undefined ? null : String(field.defaultValue));
+    await db.sql`
+      UPDATE record_field_definition
+      SET name = ${field.name}, kind = ${field.kind}, required = ${field.required ? 1 : 0},
+          unit = ${field.unit ?? null}, step = ${field.step ?? null},
+          default_value = ${persistedDefault}, enabled = ${enabled ? 1 : 0},
+          updated_at = ${now}
+      WHERE id = ${id}
+    `;
+    if (hasDefinedInput(input, "options")) {
+      await db.sql`DELETE FROM record_field_option WHERE record_field_id = ${id}`;
+      for (const [optionOrder, option] of persistedOptions.entries()) {
+        await db.sql`
+          INSERT INTO record_field_option
+            (id, record_field_id, option_key, label, sort_order, enabled, is_default,
+             created_at, updated_at)
+          VALUES (
+            ${randomUUID()}, ${id}, ${option.optionKey}, ${option.label}, ${optionOrder},
+            ${option.enabled ? 1 : 0},
+            ${option.isDefault || option.optionKey === persistedDefault ? 1 : 0}, ${now}, ${now}
+          )
+        `;
+      }
+    }
+  });
+  const updated = await getRecordType(householdId, existing.type_key);
+  if (!updated) throw new Error("记录字段更新后无法读取类型");
+  return updated;
+}
+
+export type RecordFieldMoveDirection = "up" | "down";
+
+export async function moveRecordField(
+  householdId: string,
+  id: string,
+  direction: RecordFieldMoveDirection,
+): Promise<RecordTypeDefinition> {
+  await ensureHouseholdRecordTypes(householdId);
+  if (direction !== "up" && direction !== "down") {
+    throw createError({ statusCode: 400, statusMessage: "记录字段移动方向无效" });
+  }
+  const existing = await getOwnedField(householdId, id);
+  await withTransaction(async (db) => {
+    const rows = rowsOf<{ id: string }>(
+      await db.sql`
+        SELECT id FROM record_field_definition
+        WHERE record_type_id = ${existing.record_type_id}
+        ORDER BY sort_order ASC, name ASC, id ASC
+      `,
+    );
+    const currentIndex = rows.findIndex((row) => row.id === id);
+    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= rows.length) return;
+    [rows[currentIndex], rows[targetIndex]] = [rows[targetIndex], rows[currentIndex]];
+    await rewriteRecordFieldOrder(
+      db,
+      existing.record_type_id,
+      rows.map((row) => row.id),
+      new Date().toISOString(),
+    );
+  });
+  const updated = await getRecordType(householdId, existing.type_key);
+  if (!updated) throw new Error("记录字段移动后无法读取类型");
+  return updated;
+}
+
+export async function deleteRecordField(
+  householdId: string,
+  id: string,
+): Promise<RecordTypeDefinition> {
+  await ensureHouseholdRecordTypes(householdId);
+  const existing = await getOwnedField(householdId, id);
+  await withTransaction(async (db) => {
+    await db.sql`DELETE FROM record_field_definition WHERE id = ${id}`;
+    const remaining = rowsOf<{ id: string }>(
+      await db.sql`
+        SELECT id FROM record_field_definition
+        WHERE record_type_id = ${existing.record_type_id}
+        ORDER BY sort_order ASC, name ASC, id ASC
+      `,
+    );
+    await rewriteRecordFieldOrder(
+      db,
+      existing.record_type_id,
+      remaining.map((row) => row.id),
+      new Date().toISOString(),
+    );
+  });
+  const updated = await getRecordType(householdId, existing.type_key);
+  if (!updated) throw new Error("记录字段删除后无法读取类型");
+  return updated;
+}
+
+export async function createRecordFieldOption(
+  householdId: string,
+  input: {
+    recordFieldId: unknown;
+    optionKey?: unknown;
+    label: unknown;
+    enabled?: unknown;
+    isDefault?: unknown;
+  },
+): Promise<RecordTypeDefinition> {
+  await ensureHouseholdRecordTypes(householdId);
+  const recordFieldId = requireText(input.recordFieldId, "recordFieldId");
+  const field = rowsOf<{ type_key: string; kind: string }>(
+    await getDb().sql`
+      SELECT t.type_key, f.kind
+      FROM record_field_definition f
+      JOIN record_type_definition t ON t.id = f.record_type_id
+      WHERE f.id = ${recordFieldId} AND t.household_id = ${householdId}
+      LIMIT 1
+    `,
+  )[0];
+  if (!field) throwNotFound("记录字段不存在");
+  assertEditableRecordType(field.type_key);
+  if (field.kind !== "dictionary") {
+    throw createError({ statusCode: 400, statusMessage: "只有字典字段可以添加选项" });
+  }
+  const label = requireText(input.label, "字典选项");
+  const optionKey = optionalText(input.optionKey, "字典选项标识") ?? generatedKey("option");
+  const enabled = optionalBoolean(input.enabled, "字典选项启用状态") ?? true;
+  const isDefault = optionalBoolean(input.isDefault, "字典默认选项") ?? false;
+  if (isDefault && !enabled) {
+    throw createError({ statusCode: 400, statusMessage: "默认选项必须处于启用状态" });
+  }
+  const now = new Date().toISOString();
+  await withTransaction(async (db) => {
+    const duplicate = rowsOf<{ id: string }>(
+      await db.sql`
+        SELECT id FROM record_field_option
+        WHERE record_field_id = ${recordFieldId}
+          AND (option_key = ${optionKey} OR label = ${label})
+        LIMIT 1
+      `,
+    )[0];
+    if (duplicate)
+      throw createError({ statusCode: 400, statusMessage: "字典选项标识或名称已存在" });
+    if (isDefault) {
+      await db.sql`
+        UPDATE record_field_option SET is_default = 0, updated_at = ${now}
+        WHERE record_field_id = ${recordFieldId}
+      `;
+    }
+    const sortOrder =
+      rowsOf<{ next_order: number }>(
+        await db.sql`
+          SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+          FROM record_field_option WHERE record_field_id = ${recordFieldId}
+        `,
+      )[0]?.next_order ?? 0;
+    await db.sql`
+      INSERT INTO record_field_option
+        (id, record_field_id, option_key, label, sort_order, enabled, is_default,
+         created_at, updated_at)
+      VALUES (${randomUUID()}, ${recordFieldId}, ${optionKey}, ${label}, ${sortOrder},
+              ${enabled ? 1 : 0}, ${isDefault ? 1 : 0}, ${now}, ${now})
+    `;
+    if (isDefault) {
+      await db.sql`
+        UPDATE record_field_definition SET default_value = ${optionKey}, updated_at = ${now}
+        WHERE id = ${recordFieldId}
+      `;
+    }
+  });
+  const updated = await getRecordType(householdId, field.type_key);
+  if (!updated) throw new Error("字典选项创建后无法读取类型");
+  return updated;
+}
+
+export async function updateRecordFieldOption(
+  householdId: string,
+  id: string,
+  input: {
+    enabled?: unknown;
+    optionKey?: unknown;
+    label?: unknown;
+    isDefault?: unknown;
+  },
+): Promise<RecordTypeDefinition> {
+  await ensureHouseholdRecordTypes(householdId);
+  const existing = await getOwnedOption(householdId, id);
   const enabled = optionalBoolean(input.enabled, "字典选项启用状态") ?? existing.enabled === 1;
+  const optionKey = hasDefinedInput(input, "optionKey")
+    ? (optionalText(input.optionKey, "字典选项标识") ?? existing.option_key)
+    : existing.option_key;
+  const label = hasDefinedInput(input, "label")
+    ? requireText(input.label, "字典选项")
+    : existing.label;
+  const isDefault =
+    enabled && (optionalBoolean(input.isDefault, "字典默认选项") ?? existing.is_default === 1);
+  const duplicate = rowsOf<{ id: string }>(
+    await getDb().sql`
+      SELECT id FROM record_field_option
+      WHERE record_field_id = ${existing.record_field_id} AND id <> ${id}
+        AND (option_key = ${optionKey} OR label = ${label})
+      LIMIT 1
+    `,
+  )[0];
+  if (duplicate) throw createError({ statusCode: 400, statusMessage: "字典选项标识或名称已存在" });
   if (!enabled && existing.enabled === 1 && existing.field_enabled === 1) {
     const enabledSiblings =
       rowsOf<{ count: number }>(
         await getDb().sql`
-          SELECT COUNT(*) AS count
-          FROM record_field_option
+          SELECT COUNT(*) AS count FROM record_field_option
           WHERE record_field_id = ${existing.record_field_id}
-            AND id <> ${id}
-            AND enabled = 1
+            AND id <> ${id} AND enabled = 1
         `,
       )[0]?.count ?? 0;
     if (enabledSiblings === 0) {
@@ -938,15 +1457,102 @@ export async function updateRecordFieldOption(
       });
     }
   }
-  await getDb().sql`
-    UPDATE record_field_option
-    SET enabled = ${enabled ? 1 : 0},
-        is_default = CASE WHEN ${enabled ? 1 : 0} = 0 THEN 0 ELSE is_default END,
-        updated_at = ${new Date().toISOString()}
-    WHERE id = ${id}
-  `;
+  const now = new Date().toISOString();
+  await withTransaction(async (db) => {
+    if (isDefault) {
+      await db.sql`
+        UPDATE record_field_option SET is_default = 0, updated_at = ${now}
+        WHERE record_field_id = ${existing.record_field_id} AND id <> ${id}
+      `;
+    }
+    await db.sql`
+      UPDATE record_field_option
+      SET option_key = ${optionKey}, label = ${label}, enabled = ${enabled ? 1 : 0},
+          is_default = ${isDefault && enabled ? 1 : 0}, updated_at = ${now}
+      WHERE id = ${id}
+    `;
+    await db.sql`
+      UPDATE record_field_definition
+      SET default_value = CASE
+        WHEN ${isDefault && enabled ? 1 : 0} = 1 THEN ${optionKey}
+        WHEN default_value = ${existing.option_key} THEN NULL
+        ELSE default_value END,
+        updated_at = ${now}
+      WHERE id = ${existing.record_field_id}
+    `;
+  });
   const updated = await getRecordType(householdId, existing.type_key);
   if (!updated) throw new Error("字典选项更新后无法读取类型");
+  return updated;
+}
+
+export type RecordFieldOptionMoveDirection = "up" | "down";
+
+export async function moveRecordFieldOption(
+  householdId: string,
+  id: string,
+  direction: RecordFieldOptionMoveDirection,
+): Promise<RecordTypeDefinition> {
+  await ensureHouseholdRecordTypes(householdId);
+  if (direction !== "up" && direction !== "down") {
+    throw createError({ statusCode: 400, statusMessage: "字典选项移动方向无效" });
+  }
+  const existing = await getOwnedOption(householdId, id);
+  await withTransaction(async (db) => {
+    const rows = rowsOf<{ id: string }>(
+      await db.sql`
+        SELECT id FROM record_field_option
+        WHERE record_field_id = ${existing.record_field_id}
+        ORDER BY sort_order ASC, label ASC, id ASC
+      `,
+    );
+    const currentIndex = rows.findIndex((row) => row.id === id);
+    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= rows.length) return;
+    [rows[currentIndex], rows[targetIndex]] = [rows[targetIndex], rows[currentIndex]];
+    await rewriteRecordFieldOptionOrder(
+      db,
+      existing.record_field_id,
+      rows.map((row) => row.id),
+      new Date().toISOString(),
+    );
+  });
+  const updated = await getRecordType(householdId, existing.type_key);
+  if (!updated) throw new Error("字典选项移动后无法读取类型");
+  return updated;
+}
+
+export async function deleteRecordFieldOption(
+  householdId: string,
+  id: string,
+): Promise<RecordTypeDefinition> {
+  await ensureHouseholdRecordTypes(householdId);
+  const existing = await getOwnedOption(householdId, id);
+  await withTransaction(async (db) => {
+    await db.sql`DELETE FROM record_field_option WHERE id = ${id}`;
+    await db.sql`
+      UPDATE record_field_definition
+      SET default_value = CASE
+        WHEN default_value = ${existing.option_key} THEN NULL ELSE default_value END,
+        updated_at = ${new Date().toISOString()}
+      WHERE id = ${existing.record_field_id}
+    `;
+    const remaining = rowsOf<{ id: string }>(
+      await db.sql`
+        SELECT id FROM record_field_option
+        WHERE record_field_id = ${existing.record_field_id}
+        ORDER BY sort_order ASC, label ASC, id ASC
+      `,
+    );
+    await rewriteRecordFieldOptionOrder(
+      db,
+      existing.record_field_id,
+      remaining.map((row) => row.id),
+      new Date().toISOString(),
+    );
+  });
+  const updated = await getRecordType(householdId, existing.type_key);
+  if (!updated) throw new Error("字典选项删除后无法读取类型");
   return updated;
 }
 

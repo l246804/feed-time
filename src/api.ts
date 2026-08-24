@@ -133,7 +133,16 @@ export async function createRecordType(
       required?: boolean;
       unit?: string;
       step?: number;
-      options?: string[];
+      defaultValue?: string | number;
+      options?: Array<
+        | string
+        | {
+            optionKey?: string;
+            label: string;
+            enabled?: boolean;
+            isDefault?: boolean;
+          }
+      >;
     }>;
   },
 ): Promise<RecordTypeDefinition> {
@@ -184,7 +193,24 @@ export async function deleteRecordType(
 export async function updateRecordField(
   householdId: string,
   id: string,
-  input: { enabled: boolean },
+  input: {
+    enabled?: boolean;
+    name?: string;
+    kind?: "number" | "text" | "dictionary";
+    required?: boolean;
+    unit?: string;
+    step?: number;
+    defaultValue?: string | number | null;
+    options?: Array<
+      | string
+      | {
+          optionKey?: string;
+          label: string;
+          enabled?: boolean;
+          isDefault?: boolean;
+        }
+    >;
+  },
 ): Promise<RecordTypeDefinition> {
   const data = await sendJson<{ recordType: RecordTypeDefinition }>(
     `/api/record-fields/${id}`,
@@ -194,15 +220,113 @@ export async function updateRecordField(
   return data.recordType;
 }
 
+export async function createRecordField(
+  householdId: string,
+  input: {
+    recordTypeId: string;
+    name: string;
+    kind: "number" | "text" | "dictionary";
+    required?: boolean;
+    unit?: string;
+    step?: number;
+    defaultValue?: string | number;
+    options?: Array<
+      | string
+      | {
+          optionKey?: string;
+          label: string;
+          enabled?: boolean;
+          isDefault?: boolean;
+        }
+    >;
+  },
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>("/api/record-fields", {
+    householdId,
+    ...input,
+  });
+  return data.recordType;
+}
+
+export async function moveRecordField(
+  householdId: string,
+  id: string,
+  direction: "up" | "down",
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>(
+    `/api/record-fields/${id}/move`,
+    { householdId, direction },
+  );
+  return data.recordType;
+}
+
+export async function deleteRecordField(
+  householdId: string,
+  id: string,
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>(
+    `/api/record-fields/${id}`,
+    { householdId },
+    "DELETE",
+  );
+  return data.recordType;
+}
+
 export async function updateRecordFieldOption(
   householdId: string,
   id: string,
-  input: { enabled: boolean },
+  input: {
+    enabled?: boolean;
+    optionKey?: string;
+    label?: string;
+    isDefault?: boolean;
+  },
 ): Promise<RecordTypeDefinition> {
   const data = await sendJson<{ recordType: RecordTypeDefinition }>(
     `/api/record-field-options/${id}`,
     { householdId, ...input },
     "PATCH",
+  );
+  return data.recordType;
+}
+
+export async function createRecordFieldOption(
+  householdId: string,
+  input: {
+    recordFieldId: string;
+    optionKey?: string;
+    label: string;
+    enabled?: boolean;
+    isDefault?: boolean;
+  },
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>("/api/record-field-options", {
+    householdId,
+    ...input,
+  });
+  return data.recordType;
+}
+
+export async function moveRecordFieldOption(
+  householdId: string,
+  id: string,
+  direction: "up" | "down",
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>(
+    `/api/record-field-options/${id}/move`,
+    { householdId, direction },
+  );
+  return data.recordType;
+}
+
+export async function deleteRecordFieldOption(
+  householdId: string,
+  id: string,
+): Promise<RecordTypeDefinition> {
+  const data = await sendJson<{ recordType: RecordTypeDefinition }>(
+    `/api/record-field-options/${id}`,
+    { householdId },
+    "DELETE",
   );
   return data.recordType;
 }

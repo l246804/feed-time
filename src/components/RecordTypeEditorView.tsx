@@ -1,10 +1,17 @@
 import AddIcon from "@mui/icons-material/Add";
+import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import CheckIcon from "@mui/icons-material/Check";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import {
   Alert,
   Button,
   Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   FormControl,
   FormControlLabel,
   InputLabel,
@@ -16,9 +23,21 @@ import {
 } from "@mui/material";
 import type { SelectChangeEvent } from "@mui/material/Select";
 import { useEffect, useState } from "react";
-import { ApiError, createRecordType, updateRecordType } from "../api";
+import {
+  ApiError,
+  createRecordField,
+  createRecordType,
+  deleteRecordField,
+  moveRecordField,
+  updateRecordField,
+  updateRecordType,
+} from "../api";
 import type { RecordFieldKind, RecordTypeDefinition, Session } from "../types/app";
 import AppPage from "./AppPage";
+import RecordFieldEditorDialog, {
+  fieldDraftPayload,
+  type RecordFieldDraft,
+} from "./RecordFieldEditorDialog";
 import RecordTypeIcon, { RECORD_TYPE_ICON_OPTIONS } from "./RecordTypeIcon";
 
 interface DraftField {
@@ -28,6 +47,7 @@ interface DraftField {
   required: boolean;
   unit: string;
   step: number;
+  defaultValue: string;
   optionsText: string;
 }
 
@@ -45,6 +65,7 @@ function newDraftField(index: number): DraftField {
     required: false,
     unit: "",
     step: 1,
+    defaultValue: "",
     optionsText: "",
   };
 }
@@ -57,6 +78,7 @@ function draftFieldsFromDefinition(recordType: RecordTypeDefinition): DraftField
     required: field.required,
     unit: field.unit ?? "",
     step: field.step ?? 1,
+    defaultValue: field.defaultValue === undefined ? "" : String(field.defaultValue),
     optionsText: field.options.map((option) => option.label).join("\n"),
   }));
 }
@@ -87,6 +109,12 @@ export default function RecordTypeEditorView({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [fieldDialog, setFieldDialog] = useState<{
+    field?: RecordTypeDefinition["fields"][number];
+  } | null>(null);
+  const [pendingFieldDelete, setPendingFieldDelete] = useState<
+    RecordTypeDefinition["fields"][number] | null
+  >(null);
 
   useEffect(() => {
     setName(recordType?.name ?? "");
@@ -102,7 +130,53 @@ export default function RecordTypeEditorView({
   }
 
   function handleKindChange(id: string, event: SelectChangeEvent<RecordFieldKind>): void {
-    updateField(id, { kind: event.target.value as RecordFieldKind });
+    const kind = event.target.value as RecordFieldKind;
+    updateField(id, { kind, defaultValue: "", optionsText: kind === "dictionary" ? "" : "" });
+  }
+
+  async function saveFieldDraft(draft: RecordFieldDraft): Promise<void> {
+    if (!recordType) return;
+    const payload = fieldDraftPayload(draft);
+    const updated = fieldDialog?.field
+      ? await updateRecordField(session.householdId, fieldDialog.field.id, payload)
+      : await createRecordField(session.householdId, {
+          recordTypeId: recordType.id,
+          ...payload,
+          name: payload.name,
+          kind: payload.kind,
+        });
+    setFieldDialog(null);
+    onSaved(updated);
+  }
+
+  async function moveExistingField(
+    field: RecordTypeDefinition["fields"][number],
+    direction: "up" | "down",
+  ): Promise<void> {
+    if (!recordType) return;
+    setSaving(true);
+    setError("");
+    try {
+      onSaved(await moveRecordField(session.householdId, field.id, direction));
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "字段移动失败，请稍后重试");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmDeleteExistingField(): Promise<void> {
+    if (!recordType || !pendingFieldDelete) return;
+    setSaving(true);
+    setError("");
+    try {
+      onSaved(await deleteRecordField(session.householdId, pendingFieldDelete.id));
+      setPendingFieldDelete(null);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "字段删除失败，请稍后重试");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function save(): Promise<void> {
@@ -124,6 +198,27 @@ export default function RecordTypeEditorView({
         setError(`${emptyDictionary.name}至少需要一个字典选项`);
         return;
       }
+      const invalidNumber = fields.find(
+        (field) =>
+          field.kind === "number" &&
+          (field.step <= 0 ||
+            (field.defaultValue.trim() !== "" &&
+              (!Number.isFinite(Number(field.defaultValue)) || Number(field.defaultValue) < 0))),
+      );
+      if (invalidNumber) {
+        setError(`${invalidNumber.name || "数值字段"}的步进或默认值无效`);
+        return;
+      }
+      const invalidDictionaryDefault = fields.find(
+        (field) =>
+          field.kind === "dictionary" &&
+          field.defaultValue.trim() !== "" &&
+          !dictionaryOptions(field.optionsText).includes(field.defaultValue.trim()),
+      );
+      if (invalidDictionaryDefault) {
+        setError(`${invalidDictionaryDefault.name}的默认选项无效`);
+        return;
+      }
     }
     setSaving(true);
     setError("");
@@ -141,10 +236,24 @@ export default function RecordTypeEditorView({
               kind: field.kind,
               required: field.required,
               ...(field.kind === "number"
-                ? { unit: field.unit.trim() || undefined, step: field.step }
+                ? {
+                    unit: field.unit.trim() || undefined,
+                    step: field.step,
+                    ...(field.defaultValue.trim() === ""
+                      ? {}
+                      : { defaultValue: Number(field.defaultValue) }),
+                  }
+                : {}),
+              ...(field.kind === "text" && field.defaultValue.trim() !== ""
+                ? { defaultValue: field.defaultValue.trim() }
                 : {}),
               ...(field.kind === "dictionary"
-                ? { options: dictionaryOptions(field.optionsText) }
+                ? {
+                    options: dictionaryOptions(field.optionsText),
+                    ...(field.defaultValue.trim() === ""
+                      ? {}
+                      : { defaultValue: field.defaultValue.trim() }),
+                  }
                 : {}),
             })),
           });
@@ -244,35 +353,78 @@ export default function RecordTypeEditorView({
               <h2 id="type-fields-title">需要填写的数据</h2>
               <p>备注会自动加入每条记录，这里只添加额外字段。</p>
             </div>
-            {!editing && (
-              <Button
-                aria-label="添加字段"
-                onClick={() => setFields((current) => [...current, newDraftField(current.length)])}
-                startIcon={<AddIcon />}
-                type="button"
-                variant="outlined"
-              >
-                添加字段
-              </Button>
-            )}
+            <Button
+              aria-label="添加字段"
+              onClick={() =>
+                editing
+                  ? setFieldDialog({})
+                  : setFields((current) => [...current, newDraftField(current.length)])
+              }
+              startIcon={<AddIcon />}
+              type="button"
+              variant="outlined"
+            >
+              添加字段
+            </Button>
           </div>
 
           {editing ? (
             <Stack spacing={1}>
-              {fields.length === 0 ? (
+              {recordType.fields.length === 0 ? (
                 <Typography color="text.secondary">当前类型只记录备注。</Typography>
               ) : (
-                fields.map((field, index) => (
-                  <Typography key={field.id} color="text.secondary">
-                    {index + 1}. {field.name} ·{" "}
-                    {fieldKindOptions.find((item) => item.value === field.kind)?.label}
-                    {field.required ? " · 必填" : ""}
-                  </Typography>
+                recordType.fields.map((field, index) => (
+                  <Stack
+                    direction="row"
+                    key={field.id}
+                    spacing={1}
+                    sx={{ alignItems: "center", justifyContent: "space-between" }}
+                  >
+                    <Typography color="text.secondary">
+                      {index + 1}. {field.name} ·{" "}
+                      {fieldKindOptions.find((item) => item.value === field.kind)?.label}
+                      {field.required ? " · 必填" : ""}
+                      {field.defaultValue === undefined ? "" : ` · 默认 ${field.defaultValue}`}
+                    </Typography>
+                    <Stack direction="row" spacing={0.25}>
+                      <Button
+                        aria-label={`编辑字段${field.name}`}
+                        onClick={() => setFieldDialog({ field })}
+                        size="small"
+                      >
+                        编辑
+                      </Button>
+                      <Button
+                        aria-label={`上移字段${field.name}`}
+                        disabled={index === 0 || saving}
+                        onClick={() => void moveExistingField(field, "up")}
+                        size="small"
+                        startIcon={<ArrowUpwardIcon />}
+                      >
+                        上移
+                      </Button>
+                      <Button
+                        aria-label={`下移字段${field.name}`}
+                        disabled={index === recordType.fields.length - 1 || saving}
+                        onClick={() => void moveExistingField(field, "down")}
+                        size="small"
+                        startIcon={<ArrowDownwardIcon />}
+                      >
+                        下移
+                      </Button>
+                      <Button
+                        aria-label={`删除字段${field.name}`}
+                        color="error"
+                        disabled={saving}
+                        onClick={() => setPendingFieldDelete(field)}
+                        size="small"
+                      >
+                        删除
+                      </Button>
+                    </Stack>
+                  </Stack>
                 ))
               )}
-              <Typography color="text.secondary" variant="body2">
-                字段的新增、编辑、排序和删除将在字段配置任务中完成。
-              </Typography>
             </Stack>
           ) : fields.length === 0 ? (
             <div className="empty-state compact-empty-state">
@@ -285,18 +437,52 @@ export default function RecordTypeEditorView({
                 <article className="type-field-card" key={field.id}>
                   <div className="type-field-heading">
                     <strong>字段 {index + 1}</strong>
-                    <Button
-                      aria-label={`移除字段 ${index + 1}`}
-                      color="error"
-                      onClick={() =>
-                        setFields((current) => current.filter((item) => item.id !== field.id))
-                      }
-                      size="small"
-                      startIcon={<DeleteOutlineIcon />}
-                      type="button"
-                    >
-                      移除
-                    </Button>
+                    <Stack direction="row" spacing={0.25}>
+                      <Button
+                        aria-label={`上移字段 ${index + 1}`}
+                        disabled={index === 0}
+                        onClick={() =>
+                          setFields((current) => {
+                            const next = [...current];
+                            [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                            return next;
+                          })
+                        }
+                        size="small"
+                        startIcon={<ArrowUpwardIcon />}
+                        type="button"
+                      >
+                        上移
+                      </Button>
+                      <Button
+                        aria-label={`下移字段 ${index + 1}`}
+                        disabled={index === fields.length - 1}
+                        onClick={() =>
+                          setFields((current) => {
+                            const next = [...current];
+                            [next[index], next[index + 1]] = [next[index + 1], next[index]];
+                            return next;
+                          })
+                        }
+                        size="small"
+                        startIcon={<ArrowDownwardIcon />}
+                        type="button"
+                      >
+                        下移
+                      </Button>
+                      <Button
+                        aria-label={`移除字段 ${index + 1}`}
+                        color="error"
+                        onClick={() =>
+                          setFields((current) => current.filter((item) => item.id !== field.id))
+                        }
+                        size="small"
+                        startIcon={<DeleteOutlineIcon />}
+                        type="button"
+                      >
+                        移除
+                      </Button>
+                    </Stack>
                   </div>
                   <div className="form-grid">
                     <TextField
@@ -346,18 +532,48 @@ export default function RecordTypeEditorView({
                     </div>
                   )}
 
-                  {field.kind === "dictionary" && (
+                  {field.kind !== "dictionary" && (
                     <TextField
                       fullWidth
-                      label={`字典选项 ${index + 1}`}
-                      minRows={3}
-                      multiline
+                      label="默认值（可选）"
                       onChange={(event) =>
-                        updateField(field.id, { optionsText: event.target.value })
+                        updateField(field.id, { defaultValue: event.target.value })
                       }
-                      placeholder="每行一个选项，例如：\n口服\n外用"
-                      value={field.optionsText}
+                      type={field.kind === "number" ? "number" : "text"}
+                      value={field.defaultValue}
                     />
+                  )}
+
+                  {field.kind === "dictionary" && (
+                    <Stack spacing={1}>
+                      <TextField
+                        fullWidth
+                        label={`字典选项 ${index + 1}`}
+                        minRows={3}
+                        multiline
+                        onChange={(event) =>
+                          updateField(field.id, { optionsText: event.target.value })
+                        }
+                        placeholder="每行一个选项，例如：\n口服\n外用"
+                        value={field.optionsText}
+                      />
+                      <TextField
+                        fullWidth
+                        label="默认选项（可选）"
+                        onChange={(event) =>
+                          updateField(field.id, { defaultValue: event.target.value })
+                        }
+                        select
+                        value={field.defaultValue}
+                      >
+                        <MenuItem value="">无默认值</MenuItem>
+                        {dictionaryOptions(field.optionsText).map((option) => (
+                          <MenuItem key={option} value={option}>
+                            {option}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    </Stack>
                   )}
 
                   <FormControlLabel
@@ -379,6 +595,38 @@ export default function RecordTypeEditorView({
 
         {error && <Alert severity="error">{error}</Alert>}
       </div>
+      <RecordFieldEditorDialog
+        field={fieldDialog?.field}
+        onClose={() => setFieldDialog(null)}
+        onSubmit={saveFieldDraft}
+        open={fieldDialog !== null}
+      />
+      <Dialog
+        onClose={() => {
+          if (!saving) setPendingFieldDelete(null);
+        }}
+        open={pendingFieldDelete !== null}
+      >
+        <DialogTitle>删除字段{pendingFieldDelete?.name ?? ""}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            删除后不能恢复，已经保存的记录仍保留自己的类型快照。
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={saving} onClick={() => setPendingFieldDelete(null)}>
+            取消
+          </Button>
+          <Button
+            color="error"
+            disabled={saving}
+            onClick={() => void confirmDeleteExistingField()}
+            variant="contained"
+          >
+            确认删除字段
+          </Button>
+        </DialogActions>
+      </Dialog>
     </AppPage>
   );
 }

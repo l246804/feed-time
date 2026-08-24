@@ -11,6 +11,15 @@ export default defineHandler(async (event) => {
   const householdId = requireText(body.householdId, "householdId");
   await requireHouseholdSession(event, householdId);
   return {
-    recordType: await updateRecordField(householdId, id, { enabled: body.enabled }),
+    recordType: await updateRecordField(householdId, id, {
+      enabled: body.enabled,
+      name: body.name,
+      kind: body.kind,
+      required: body.required,
+      unit: body.unit,
+      step: body.step,
+      defaultValue: body.defaultValue,
+      options: body.options,
+    }),
   };
 });
