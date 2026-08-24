@@ -199,6 +199,50 @@ ALTER TABLE record_type_definition
   CHECK (legacy_dictionary_synced IN (0, 1));
 `;
 
+// Record data is intentionally reset here. The product no longer migrates the old
+// occurred_at/data/revision shape: every new record owns its type definition snapshot.
+const RECORD_TYPE_SNAPSHOT_MIGRATION = `
+DROP TABLE IF EXISTS record_revision;
+DROP TABLE IF EXISTS record;
+
+CREATE TABLE record (
+  id TEXT PRIMARY KEY,
+  household_id TEXT NOT NULL,
+  baby_id TEXT NOT NULL,
+  caregiver_id TEXT NOT NULL,
+  type_key TEXT NOT NULL,
+  record_time TEXT NOT NULL,
+  remark TEXT,
+  field_values_json TEXT NOT NULL,
+  record_type_snapshot_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'voided')),
+  current_version INTEGER NOT NULL DEFAULT 1 CHECK (current_version > 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  FOREIGN KEY (baby_id) REFERENCES baby(id) ON DELETE RESTRICT,
+  FOREIGN KEY (caregiver_id) REFERENCES caregiver(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE record_revision (
+  id TEXT PRIMARY KEY,
+  record_id TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version > 0),
+  record_time TEXT NOT NULL,
+  remark TEXT,
+  field_values_json TEXT NOT NULL,
+  changed_by TEXT NOT NULL,
+  changed_at TEXT NOT NULL,
+  UNIQUE (record_id, version),
+  FOREIGN KEY (record_id) REFERENCES record(id) ON DELETE CASCADE,
+  FOREIGN KEY (changed_by) REFERENCES caregiver(id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_record_baby_record_time ON record(baby_id, record_time DESC);
+CREATE INDEX IF NOT EXISTS idx_record_household_record_time ON record(household_id, record_time DESC);
+CREATE INDEX IF NOT EXISTS idx_revision_record_version ON record_revision(record_id, version DESC);
+`;
+
 const MIGRATIONS = [
   { version: "0001-canonical-schema", sql: CANONICAL_SCHEMA },
   { version: "0002-caregiver-sessions", sql: SESSION_MIGRATION },
@@ -206,6 +250,7 @@ const MIGRATIONS = [
   { version: "0004-dynamic-record-types", sql: DYNAMIC_RECORD_TYPES_MIGRATION },
   { version: "0005-legacy-dictionary-import", sql: LEGACY_DICTIONARY_IMPORT_MIGRATION },
   { version: "0006-optional-feeding-defaults", sql: OPTIONAL_FEEDING_DEFAULTS_MIGRATION },
+  { version: "0007-record-type-snapshot", sql: RECORD_TYPE_SNAPSHOT_MIGRATION },
 ];
 
 async function initSchema(db: AppDatabase): Promise<void> {

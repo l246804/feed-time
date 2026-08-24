@@ -1,19 +1,25 @@
 import { Button } from "@base-ui/react/button";
 import {
   findRecordType,
+  recordDefinitionForRecord,
   recordSummary,
   recordTypeIconClass,
   recordTypeName,
 } from "../domain/record-catalog";
-import { formatDay, formatTime, groupRecordsByDay, relativeDayLabel } from "../domain/timeline";
+import {
+  formatDay,
+  formatTime,
+  groupRecordsByDay,
+  recordTimeOf,
+  relativeDayLabel,
+} from "../domain/timeline";
 import type { HouseholdConfig, RecordItem, RecordTypeDefinition } from "../types/app";
 
 export { recordSummary } from "../domain/record-catalog";
 
 function noteFor(record: RecordItem): string | null {
-  return typeof record.data.note === "string" && record.data.note.trim()
-    ? record.data.note.trim()
-    : null;
+  const value = record.remark ?? record.data.note;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 export default function RecordTimeline({
@@ -69,14 +75,20 @@ export default function RecordTimeline({
                     <span className="record-type-icon" aria-hidden="true">
                       <span
                         className={recordTypeIconClass(
-                          findRecordType(recordTypes, record.type)?.icon,
+                          recordDefinitionForRecord(record, recordTypes)?.icon ??
+                            findRecordType(recordTypes, record.type)?.icon,
                         )}
                       />
                     </span>
                     <span className="record-row-main">
                       <span className="record-row-heading">
-                        <strong>{recordTypeName(recordTypes, record.type)}</strong>
-                        <time dateTime={record.occurredAt}>{formatTime(record.occurredAt)}</time>
+                        <strong>
+                          {recordDefinitionForRecord(record, recordTypes)?.name ??
+                            recordTypeName(recordTypes, record.type)}
+                        </strong>
+                        <time dateTime={recordTimeOf(record)}>
+                          {formatTime(recordTimeOf(record))}
+                        </time>
                         {record.status === "voided" && <em>作废</em>}
                       </span>
                       <span className="record-summary">{recordSummary(record, recordTypes)}</span>

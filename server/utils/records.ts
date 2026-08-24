@@ -4,7 +4,12 @@ import { getBaby } from "./babies";
 import { getHouseholdConfig, type HouseholdConfig } from "./config";
 import { ensureSchema, getDb, withTransaction } from "./db";
 import { caregiverBelongsToHousehold, getCaregiver } from "./households";
-import { isReadOnlyLegacyRecordType, validateConfiguredRecordData } from "./record-types";
+import {
+  getRecordType,
+  isReadOnlyLegacyRecordType,
+  type RecordTypeDefinition,
+  validateConfiguredRecordData,
+} from "./record-types";
 import {
   optionalIsoTime,
   optionalNonNegativeNumber,
@@ -29,6 +34,12 @@ export interface RecordRow {
   caregiverId: string;
   caregiverNickname: string | null;
   type: RecordType;
+  recordTime: string;
+  remark: string | null;
+  fieldValues: RecordData;
+  recordTypeSnapshot: RecordTypeDefinition;
+  currentVersion: number;
+  // Compatibility aliases are kept only while the legacy UI is being retired.
   occurredAt: string;
   data: RecordData;
   status: RecordStatus;
@@ -41,6 +52,11 @@ export interface RecordSnapshot {
   recordId: string;
   version: number;
   type: RecordType;
+  recordTime: string;
+  remark: string | null;
+  fieldValues: RecordData;
+  recordTypeSnapshot: RecordTypeDefinition;
+  // Compatibility aliases for the existing revision panel.
   occurredAt: string;
   data: RecordData;
 }
@@ -58,21 +74,23 @@ interface RecordDbRow {
   baby_id: string;
   caregiver_id: string;
   caregiver_nickname: string | null;
-  type: string;
-  occurred_at: string;
+  type_key: string;
+  record_time: string;
+  remark: string | null;
+  field_values_json: string;
+  record_type_snapshot_json: string;
   status: string;
-  version: number;
+  current_version: number;
   updated_at: string;
-  data_json: string;
 }
 
 interface RevisionDbRow {
   id: string;
   record_id: string;
   version: number;
-  type: string;
-  occurred_at: string;
-  data_json: string;
+  record_time: string;
+  remark: string | null;
+  field_values_json: string;
   changed_by: string;
   changed_by_nickname: string | null;
   changed_at: string;
@@ -187,43 +205,6 @@ function dictionaryItemKey(
   return item.itemKey;
 }
 
-function preservedDictionaryValuesFromRows(
-  rows: { data_json: string }[],
-): Record<string, string[]> {
-  const values = new Map<string, Set<string>>();
-  for (const row of rows) {
-    const data = JSON.parse(row.data_json) as Record<string, unknown>;
-    for (const field of Object.keys(dictionaryKindByField)) {
-      const value = data[field];
-      if (typeof value !== "string") continue;
-      const fieldValues = values.get(field) ?? new Set<string>();
-      fieldValues.add(value);
-      values.set(field, fieldValues);
-    }
-  }
-  return Object.fromEntries(
-    [...values.entries()].map(([field, fieldValues]) => [field, [...fieldValues]]),
-  );
-}
-
-function historicalConfiguredValuesFromRows(
-  rows: { data_json: string }[],
-): Record<string, Array<string | number>> {
-  const values = new Map<string, Set<string | number>>();
-  for (const row of rows) {
-    const data = JSON.parse(row.data_json) as Record<string, unknown>;
-    for (const [field, value] of Object.entries(data)) {
-      if (field === "note" || (typeof value !== "string" && typeof value !== "number")) continue;
-      const fieldValues = values.get(field) ?? new Set<string | number>();
-      fieldValues.add(value);
-      values.set(field, fieldValues);
-    }
-  }
-  return Object.fromEntries(
-    [...values.entries()].map(([field, fieldValues]) => [field, [...fieldValues]]),
-  );
-}
-
 export function validateRecordData(
   type: LegacyRecordType,
   value: unknown,
@@ -286,27 +267,34 @@ export function validateRecordData(
 }
 
 function toRecord(row: RecordDbRow): RecordRow {
+  const fieldValues = JSON.parse(row.field_values_json) as RecordData;
+  const recordTypeSnapshot = JSON.parse(row.record_type_snapshot_json) as RecordTypeDefinition;
   return {
     id: row.id,
     householdId: row.household_id,
     babyId: row.baby_id,
     caregiverId: row.caregiver_id,
     caregiverNickname: row.caregiver_nickname,
-    type: row.type as RecordType,
-    occurredAt: row.occurred_at,
-    data: JSON.parse(row.data_json) as RecordData,
+    type: row.type_key as RecordType,
+    recordTime: row.record_time,
+    remark: row.remark,
+    fieldValues,
+    recordTypeSnapshot,
+    occurredAt: row.record_time,
+    data: { ...fieldValues, ...(row.remark === null ? {} : { note: row.remark }) },
     status: row.status as RecordStatus,
-    version: row.version,
+    currentVersion: row.current_version,
+    version: row.current_version,
     updatedAt: row.updated_at,
   };
 }
 
 const CURRENT_RECORD_SELECT = `
   SELECT r.id, r.household_id, r.baby_id, r.caregiver_id,
-         c.nickname AS caregiver_nickname, r.type, r.occurred_at, r.status,
-         r.version, r.updated_at, rv.data_json
+         c.nickname AS caregiver_nickname, r.type_key, r.record_time, r.remark,
+         r.field_values_json, r.record_type_snapshot_json, r.status,
+         r.current_version, r.updated_at
   FROM record r
-  JOIN record_revision rv ON rv.record_id = r.id AND rv.version = r.version
   LEFT JOIN caregiver c ON c.id = r.caregiver_id
 `;
 
@@ -321,13 +309,55 @@ export async function getRecordById(id: string, householdId?: string): Promise<R
   return rows.length > 0 ? toRecord(rows[0]) : null;
 }
 
+function cloneRecordTypeSnapshot(definition: RecordTypeDefinition): RecordTypeDefinition {
+  return JSON.parse(JSON.stringify(definition)) as RecordTypeDefinition;
+}
+
+function legacyRecordTypeSnapshot(typeKey: string): RecordTypeDefinition {
+  return {
+    id: `legacy-${typeKey}`,
+    typeKey,
+    name: typeKey,
+    icon: "history",
+    sortOrder: 0,
+    enabled: false,
+    fields: [],
+  };
+}
+
+function fieldValuesAndRemark(normalized: Record<string, string | number>): {
+  fieldValues: RecordData;
+  remark: string | null;
+} {
+  const fieldValues = { ...normalized };
+  const remarkValue = fieldValues.remark;
+  delete fieldValues.remark;
+  const noteValue = fieldValues.note;
+  delete fieldValues.note;
+  const remark =
+    typeof remarkValue === "string"
+      ? remarkValue
+      : typeof noteValue === "string"
+        ? noteValue
+        : null;
+  return { fieldValues, remark };
+}
+
+function inputFieldValues(input: { fieldValues?: unknown; data?: unknown }): unknown {
+  return input.fieldValues ?? input.data;
+}
+
 export interface CreateRecordInput {
   householdId: string;
   babyId: string;
   caregiverId: string;
   type: RecordType;
+  recordTime?: string;
+  remark?: unknown;
+  fieldValues?: unknown;
+  // Compatibility aliases are accepted only during the legacy UI transition.
   occurredAt?: string;
-  data: unknown;
+  data?: unknown;
 }
 
 export async function createRecord(input: CreateRecordInput): Promise<RecordRow> {
@@ -337,14 +367,25 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
   const caregiver = await getCaregiver(input.caregiverId);
   if (caregiver.household_id !== input.householdId) throwNotFound("照护者不存在");
   const config = await getHouseholdConfig(input.householdId);
-  const occurredAt = input.occurredAt
-    ? requireIsoTime(input.occurredAt, "发生时间")
-    : new Date().toISOString();
+  const definition = await getRecordType(input.householdId, input.type);
+  const recordTimeInput = input.recordTime ?? input.occurredAt;
+  const recordTime =
+    recordTimeInput === undefined
+      ? isLegacyRecordType(input.type)
+        ? new Date().toISOString()
+        : requireIsoTime(recordTimeInput, "记录时间")
+      : requireIsoTime(recordTimeInput, "记录时间");
+  const remark = optionalText(input.remark, "备注");
+  const fieldValuesInput = inputFieldValues(input);
   const configuredData = await validateConfiguredRecordData({
     householdId: input.householdId,
     typeKey: input.type,
-    value: input.data,
+    value: {
+      ...asRecordData(fieldValuesInput),
+      ...(remark === undefined ? {} : { remark }),
+    },
     mode: "create",
+    definition: definition ?? undefined,
   });
   if (configuredData === null) {
     if (isReadOnlyLegacyRecordType(input.type)) {
@@ -358,23 +399,34 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
     configuredData ??
     validateRecordData(
       input.type as LegacyRecordType,
-      input.data,
+      fieldValuesInput,
       requireLegacyMlStep(config),
       config.dictionaries,
     );
+  const normalized = configuredData ?? data;
+  const normalizedWithLegacyRemark =
+    configuredData === null && typeof data.note === "string"
+      ? { ...data, remark: data.note }
+      : normalized;
+  const { fieldValues, remark: normalizedRemark } = fieldValuesAndRemark(
+    normalizedWithLegacyRemark,
+  );
+  const recordTypeSnapshot = cloneRecordTypeSnapshot(
+    definition ?? legacyRecordTypeSnapshot(input.type),
+  );
   const now = new Date().toISOString();
   const id = randomUUID();
 
   await withTransaction(async (db) => {
     await db.sql`
       INSERT INTO record
-        (id, household_id, baby_id, caregiver_id, type, occurred_at, status, version, created_at, updated_at)
-      VALUES (${id}, ${input.householdId}, ${input.babyId}, ${input.caregiverId}, ${input.type}, ${occurredAt}, 'active', 1, ${now}, ${now})
-    `;
-    await db.sql`
-      INSERT INTO record_revision
-        (id, record_id, version, type, occurred_at, data_json, changed_by, changed_at)
-      VALUES (${randomUUID()}, ${id}, 1, ${input.type}, ${occurredAt}, ${JSON.stringify(data)}, ${input.caregiverId}, ${now})
+        (id, household_id, baby_id, caregiver_id, type_key, record_time, remark,
+         field_values_json, record_type_snapshot_json, status, current_version, created_at, updated_at)
+      VALUES (
+        ${id}, ${input.householdId}, ${input.babyId}, ${input.caregiverId}, ${input.type},
+        ${recordTime}, ${normalizedRemark}, ${JSON.stringify(fieldValues)},
+        ${JSON.stringify(recordTypeSnapshot)}, 'active', 1, ${now}, ${now}
+      )
     `;
   });
   const record = await getRecordById(id, input.householdId);
@@ -397,20 +449,20 @@ export async function listRecords(input: ListRecordsInput): Promise<RecordRow[]>
   const params: (string | number)[] = [input.householdId, input.babyId];
   if (!input.includeVoided) where.push("r.status = 'active'");
   if (input.from) {
-    where.push("r.occurred_at >= ?");
+    where.push("r.record_time >= ?");
     params.push(input.from);
   }
   if (input.to) {
-    where.push("r.occurred_at <= ?");
+    where.push("r.record_time <= ?");
     params.push(input.to);
   }
   if (input.type) {
-    where.push("r.type = ?");
+    where.push("r.type_key = ?");
     params.push(input.type);
   }
   const rows = (await getDb()
     .prepare(
-      `${CURRENT_RECORD_SELECT} WHERE ${where.join(" AND ")} ORDER BY r.occurred_at DESC, r.id DESC`,
+      `${CURRENT_RECORD_SELECT} WHERE ${where.join(" AND ")} ORDER BY r.record_time DESC, r.id DESC`,
     )
     .bind(...params)
     .all()) as unknown as RecordDbRow[];
@@ -422,6 +474,10 @@ export interface UpdateRecordInput {
   householdId: string;
   changedBy: string;
   expectedVersion: number;
+  recordTime?: string;
+  remark?: unknown;
+  fieldValues?: unknown;
+  // Compatibility aliases.
   occurredAt?: string;
   data: unknown;
 }
@@ -433,33 +489,29 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
   }
   const current = await getRecordById(input.id, input.householdId);
   if (!current) throwNotFound("记录不存在");
-  if (current.version !== input.expectedVersion) {
+  if (current.currentVersion !== input.expectedVersion) {
     throwConflict("记录已被其他照护者修改，请重新加载", { current });
   }
   if (current.status === "voided") {
     throwConflict("作废记录必须先恢复有效状态");
   }
   const config = await getHouseholdConfig(input.householdId);
-  const occurredAt = input.occurredAt
-    ? requireIsoTime(input.occurredAt, "发生时间")
-    : current.occurredAt;
-  const revisionRows = rowsOf<{ data_json: string }>(
-    await getDb().sql`
-      SELECT data_json
-      FROM record_revision
-      WHERE record_id = ${input.id}
-      ORDER BY version ASC
-    `,
-  );
-  const preservedDictionaryValues = preservedDictionaryValuesFromRows(revisionRows);
-  const historicalValues = historicalConfiguredValuesFromRows(revisionRows);
+  const recordTime = input.recordTime ?? input.occurredAt;
+  const nextRecordTime =
+    recordTime === undefined ? current.recordTime : requireIsoTime(recordTime, "记录时间");
+  const nextRemark =
+    input.remark === undefined ? current.remark : (optionalText(input.remark, "备注") ?? null);
+  const fieldValuesInput = input.fieldValues ?? input.data;
   const configuredData = await validateConfiguredRecordData({
     householdId: input.householdId,
     typeKey: current.type,
-    value: input.data,
+    value: {
+      ...asRecordData(fieldValuesInput),
+      ...(nextRemark === null ? {} : { remark: nextRemark }),
+    },
     mode: "edit",
-    currentData: current.data,
-    historicalValues,
+    definition: current.recordTypeSnapshot,
+    currentData: current.fieldValues,
   });
   if (configuredData === null && !isLegacyRecordType(current.type)) {
     throw createError({ statusCode: 400, statusMessage: "记录类型无效" });
@@ -468,33 +520,43 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
     configuredData ??
     validateRecordData(
       current.type as LegacyRecordType,
-      input.data,
+      fieldValuesInput,
       requireLegacyMlStep(config),
       config.dictionaries,
-      preservedDictionaryValues,
     );
+  const normalizedWithLegacyRemark =
+    configuredData === null && typeof data.note === "string"
+      ? { ...data, remark: data.note }
+      : data;
+  const { fieldValues, remark: validatedRemark } = fieldValuesAndRemark(normalizedWithLegacyRemark);
   const now = new Date().toISOString();
-  const nextVersion = current.version + 1;
+  const nextVersion = current.currentVersion + 1;
 
   await withTransaction(async (db) => {
-    const latest = rowsOf<{ version: number; status: string }>(
+    const latest = rowsOf<{ current_version: number; status: string }>(
       await db.sql`
-      SELECT version, status FROM record
+      SELECT current_version, status FROM record
       WHERE id = ${input.id} AND household_id = ${input.householdId} LIMIT 1
     `,
     )[0];
     if (!latest) throwNotFound("记录不存在");
-    if (latest.version !== input.expectedVersion) {
+    if (latest.current_version !== input.expectedVersion) {
       throwConflict("记录已被其他照护者修改，请重新加载");
     }
     if (latest.status === "voided") throwConflict("作废记录必须先恢复有效状态");
     await db.sql`
       INSERT INTO record_revision
-        (id, record_id, version, type, occurred_at, data_json, changed_by, changed_at)
-      VALUES (${randomUUID()}, ${input.id}, ${nextVersion}, ${current.type}, ${occurredAt}, ${JSON.stringify(data)}, ${input.changedBy}, ${now})
+        (id, record_id, version, record_time, remark, field_values_json, changed_by, changed_at)
+      VALUES (
+        ${randomUUID()}, ${input.id}, ${current.currentVersion}, ${current.recordTime},
+        ${current.remark}, ${JSON.stringify(current.fieldValues)}, ${input.changedBy}, ${now}
+      )
     `;
     await db.sql`
-      UPDATE record SET occurred_at = ${occurredAt}, version = ${nextVersion}, updated_at = ${now}
+      UPDATE record
+      SET record_time = ${nextRecordTime}, remark = ${validatedRemark},
+          field_values_json = ${JSON.stringify(fieldValues)},
+          current_version = ${nextVersion}, updated_at = ${now}
       WHERE id = ${input.id} AND household_id = ${input.householdId}
     `;
   });
@@ -512,19 +574,19 @@ export async function toggleRecordStatus(input: {
   await ensureSchema();
   const current = await getRecordById(input.id, input.householdId);
   if (!current) throwNotFound("记录不存在");
-  if (input.expectedVersion !== undefined && current.version !== input.expectedVersion) {
+  if (input.expectedVersion !== undefined && current.currentVersion !== input.expectedVersion) {
     throwConflict("记录已被其他照护者修改，请重新加载", { current });
   }
   if (current.status === input.status) return current;
   await withTransaction(async (db) => {
-    const result = rowsOf<{ version: number; status: string }>(
+    const result = rowsOf<{ current_version: number; status: string }>(
       await db.sql`
-      SELECT version, status FROM record
+      SELECT current_version, status FROM record
       WHERE id = ${input.id} AND household_id = ${input.householdId} LIMIT 1
     `,
     )[0];
     if (!result) throwNotFound("记录不存在");
-    if (input.expectedVersion !== undefined && result.version !== input.expectedVersion) {
+    if (input.expectedVersion !== undefined && result.current_version !== input.expectedVersion) {
       throwConflict("记录已被其他照护者修改，请重新加载");
     }
     await db.sql`
@@ -542,10 +604,11 @@ export async function getRecordVersions(
   householdId: string,
 ): Promise<RecordVersionRow[]> {
   await ensureSchema();
-  if (!(await getRecordById(id, householdId))) throwNotFound("记录不存在");
+  const current = await getRecordById(id, householdId);
+  if (!current) throwNotFound("记录不存在");
   const rows = rowsOf<RevisionDbRow>(
     await getDb().sql`
-    SELECT v.id, v.record_id, v.version, v.type, v.occurred_at, v.data_json,
+    SELECT v.id, v.record_id, v.version, v.record_time, v.remark, v.field_values_json,
            v.changed_by, c.nickname AS changed_by_nickname, v.changed_at
     FROM record_revision v
     LEFT JOIN caregiver c ON c.id = v.changed_by
@@ -554,19 +617,49 @@ export async function getRecordVersions(
     ORDER BY v.version DESC
   `,
   );
-  return rows.map((row) => ({
+  const currentVersion: RecordVersionRow = {
     snapshot: {
-      id: row.id,
-      recordId: row.record_id,
-      version: row.version,
-      type: row.type as RecordType,
-      occurredAt: row.occurred_at,
-      data: JSON.parse(row.data_json) as RecordData,
+      id: `${current.id}-version-${current.currentVersion}`,
+      recordId: current.id,
+      version: current.currentVersion,
+      type: current.type,
+      recordTime: current.recordTime,
+      remark: current.remark,
+      fieldValues: current.fieldValues,
+      recordTypeSnapshot: current.recordTypeSnapshot,
+      occurredAt: current.recordTime,
+      data: {
+        ...current.fieldValues,
+        ...(current.remark === null ? {} : { note: current.remark }),
+      },
     },
-    changedBy: row.changed_by,
-    changedByNickname: row.changed_by_nickname,
-    changedAt: row.changed_at,
-  }));
+    changedBy: current.caregiverId,
+    changedByNickname: current.caregiverNickname,
+    changedAt: current.updatedAt,
+  };
+  return [
+    currentVersion,
+    ...rows.map((row) => ({
+      snapshot: {
+        id: row.id,
+        recordId: row.record_id,
+        version: row.version,
+        type: current.type,
+        recordTime: row.record_time,
+        remark: row.remark,
+        fieldValues: JSON.parse(row.field_values_json) as RecordData,
+        recordTypeSnapshot: current.recordTypeSnapshot,
+        occurredAt: row.record_time,
+        data: {
+          ...(JSON.parse(row.field_values_json) as RecordData),
+          ...(row.remark === null ? {} : { note: row.remark }),
+        },
+      },
+      changedBy: row.changed_by,
+      changedByNickname: row.changed_by_nickname,
+      changedAt: row.changed_at,
+    })),
+  ];
 }
 
 export function parseRecordQueryTime(value: unknown, label: string): string | undefined {

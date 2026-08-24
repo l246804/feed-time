@@ -570,12 +570,12 @@ async function ensureHouseholdRecordTypes(householdId: string): Promise<void> {
   if (!household) throwNotFound("家庭不存在");
   await withTransaction(async (transactionDb) => {
     const now = new Date().toISOString();
-    const recordedTypes = rowsOf<{ type: string }>(
+    const recordedTypes = rowsOf<{ type_key: string }>(
       await transactionDb.sql`
-        SELECT DISTINCT type FROM record WHERE household_id = ${householdId}
+        SELECT DISTINCT type_key FROM record WHERE household_id = ${householdId}
       `,
     );
-    if (recordedTypes.some((row) => SEEDED_RECORD_TYPE_KEYS.has(row.type))) {
+    if (recordedTypes.some((row) => SEEDED_RECORD_TYPE_KEYS.has(row.type_key))) {
       await seedHouseholdRecordTypes(transactionDb, householdId, now);
     }
     const nextLegacyOrder =
@@ -586,7 +586,7 @@ async function ensureHouseholdRecordTypes(householdId: string): Promise<void> {
         `,
       )[0]?.next_order ?? 0;
     for (const [offset, row] of recordedTypes.entries()) {
-      const legacy = LEGACY_RECORD_TYPES[row.type];
+      const legacy = LEGACY_RECORD_TYPES[row.type_key];
       if (legacy) {
         await insertTypeSeed(transactionDb, householdId, legacy, nextLegacyOrder + offset, now);
       }
@@ -1578,10 +1578,11 @@ export async function validateConfiguredRecordData(input: {
   typeKey: string;
   value: unknown;
   mode: "create" | "edit";
+  definition?: RecordTypeDefinition;
   currentData?: Record<string, string | number>;
   historicalValues?: Record<string, Array<string | number>>;
 }): Promise<Record<string, string | number> | null> {
-  const definition = await getRecordType(input.householdId, input.typeKey);
+  const definition = input.definition ?? (await getRecordType(input.householdId, input.typeKey));
   if (!definition) return null;
   if (input.mode === "create" && isReadOnlyLegacyRecordType(definition.typeKey)) {
     throw createError({ statusCode: 400, statusMessage: "旧版记录类型只用于查看历史" });
@@ -1592,14 +1593,14 @@ export async function validateConfiguredRecordData(input: {
   const raw = asBody(input.value);
   const knownFields = new Map(definition.fields.map((field) => [field.fieldKey, field]));
   for (const key of Object.keys(raw)) {
-    if (key !== "note" && !knownFields.has(key)) {
+    if (key !== "note" && key !== "remark" && !knownFields.has(key)) {
       throw createError({ statusCode: 400, statusMessage: `未知字段：${key}` });
     }
   }
 
-  const result: Record<string, string | number> = {
-    note: requireText(raw.note, "备注"),
-  };
+  const result: Record<string, string | number> = {};
+  const remark = optionalText(raw.remark ?? raw.note, "备注");
+  if (remark !== undefined) result.remark = remark;
   let populatedFields = 0;
   for (const field of definition.fields) {
     const value = raw[field.fieldKey];

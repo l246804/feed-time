@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiError, fetchRecordVersions, setRecordStatus } from "../api";
 import {
   findRecordType,
+  recordDefinitionForRecord,
   recordFieldEntries,
   recordSummary,
   recordTypeIconClass,
@@ -22,6 +23,10 @@ function snapshotAsRecord(record: RecordItem, snapshot: RecordSnapshot): RecordI
   return {
     ...record,
     type: snapshot.type,
+    recordTime: snapshot.recordTime,
+    remark: snapshot.remark,
+    fieldValues: snapshot.fieldValues,
+    recordTypeSnapshot: snapshot.recordTypeSnapshot,
     occurredAt: snapshot.occurredAt,
     data: snapshot.data,
   };
@@ -36,29 +41,37 @@ function DetailContent({
   snapshot?: RecordSnapshot;
   recordTypes: RecordTypeDefinition[];
 }) {
-  const data = snapshot?.data ?? record.data;
+  const data = snapshot?.fieldValues ?? record.fieldValues ?? snapshot?.data ?? record.data;
   const type = snapshot?.type ?? record.type;
-  const occurredAt = snapshot?.occurredAt ?? record.occurredAt;
+  const occurredAt =
+    snapshot?.recordTime ?? record.recordTime ?? snapshot?.occurredAt ?? record.occurredAt;
+  const definition =
+    snapshot?.recordTypeSnapshot ?? record.recordTypeSnapshot ?? findRecordType(recordTypes, type);
   const displayedRecord = snapshotAsRecord(record, {
     id: "",
     recordId: record.id,
     version: snapshot?.version ?? record.version,
     type,
+    recordTime: occurredAt,
+    remark: snapshot?.remark ?? record.remark ?? null,
+    fieldValues: data,
+    recordTypeSnapshot: definition,
     occurredAt,
     data,
   });
   const entries = recordFieldEntries(displayedRecord, recordTypes);
-  const note = typeof data.note === "string" && data.note.trim() ? data.note : "无";
+  const noteValue = snapshot?.remark ?? record.remark ?? data.note;
+  const note = typeof noteValue === "string" && noteValue.trim() ? noteValue : "无";
 
   return (
     <div className="detail-content">
       <div className="detail-summary-card">
         <div className="detail-summary-heading">
           <span className="record-type-icon" aria-hidden="true">
-            <span className={recordTypeIconClass(findRecordType(recordTypes, type)?.icon)} />
+            <span className={recordTypeIconClass(definition?.icon)} />
           </span>
           <div>
-            <strong>{recordTypeName(recordTypes, type)}</strong>
+            <strong>{definition?.name ?? recordTypeName(recordTypes, type)}</strong>
             <time dateTime={occurredAt}>
               {formatDateTime(occurredAt)} {formatTime(occurredAt)}
             </time>
@@ -102,7 +115,9 @@ export default function RecordDetail({
   onUpdated: (record: RecordItem) => void;
 }) {
   const [versions, setVersions] = useState<RecordVersion[]>([]);
-  const [selectedVersion, setSelectedVersion] = useState<number>(record.version);
+  const [selectedVersion, setSelectedVersion] = useState<number>(
+    record.currentVersion ?? record.version,
+  );
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [versionsError, setVersionsError] = useState("");
   const [statusUpdating, setStatusUpdating] = useState(false);
@@ -114,7 +129,7 @@ export default function RecordDetail({
     try {
       const nextVersions = await fetchRecordVersions(current.id, session.householdId);
       setVersions(nextVersions);
-      setSelectedVersion(current.version);
+      setSelectedVersion(current.currentVersion ?? current.version);
     } catch (cause) {
       setVersionsError(cause instanceof ApiError ? cause.message : "版本加载失败");
     } finally {
@@ -127,10 +142,10 @@ export default function RecordDetail({
   }, [record.id, record.version, session.householdId]);
 
   const selectedSnapshot = useMemo(() => {
-    if (selectedVersion === record.version) return undefined;
+    if (selectedVersion === (record.currentVersion ?? record.version)) return undefined;
     return versions.find((version) => version.snapshot.version === selectedVersion)?.snapshot;
   }, [record.version, selectedVersion, versions]);
-  const isCurrent = selectedVersion === record.version;
+  const isCurrent = selectedVersion === (record.currentVersion ?? record.version);
 
   async function changeStatus(): Promise<void> {
     setStatusUpdating(true);
@@ -140,10 +155,10 @@ export default function RecordDetail({
         id: record.id,
         householdId: session.householdId,
         status: record.status === "voided" ? "active" : "voided",
-        expectedVersion: record.version,
+        expectedVersion: record.currentVersion ?? record.version,
       });
       onUpdated(updated);
-      setSelectedVersion(updated.version);
+      setSelectedVersion(updated.currentVersion ?? updated.version);
     } catch (cause) {
       setActionError(cause instanceof ApiError ? cause.message : "状态更新失败，请重试");
     } finally {
@@ -183,7 +198,10 @@ export default function RecordDetail({
       eyebrow="记录详情"
       footer={footer}
       onBack={onBack}
-      title={recordTypeName(recordTypes, record.type)}
+      title={
+        recordDefinitionForRecord(record, recordTypes)?.name ??
+        recordTypeName(recordTypes, record.type)
+      }
     >
       <div className="app-page-content detail-page-content">
         <DetailContent record={record} recordTypes={recordTypes} snapshot={selectedSnapshot} />
@@ -205,9 +223,10 @@ export default function RecordDetail({
             {versions.map((version) => {
               const versionRecord = snapshotAsRecord(record, version.snapshot);
               const versionNote =
-                typeof version.snapshot.data.note === "string" && version.snapshot.data.note.trim()
+                version.snapshot.remark ??
+                (typeof version.snapshot.data.note === "string" && version.snapshot.data.note.trim()
                   ? version.snapshot.data.note
-                  : "无";
+                  : "无");
               return (
                 <Button
                   className={`version-row ${
@@ -221,8 +240,8 @@ export default function RecordDetail({
                     <span>
                       <strong>v{version.snapshot.version}</strong>
                       <small>
-                        {formatDateTime(version.snapshot.occurredAt)}{" "}
-                        {formatTime(version.snapshot.occurredAt)}
+                        {formatDateTime(version.snapshot.recordTime ?? version.snapshot.occurredAt)}{" "}
+                        {formatTime(version.snapshot.recordTime ?? version.snapshot.occurredAt)}
                       </small>
                     </span>
                     <small>{recordSummary(versionRecord, recordTypes)}</small>
@@ -230,7 +249,9 @@ export default function RecordDetail({
                   </span>
                   <span>
                     <small>{version.changedByNickname ?? "照护者"}</small>
-                    {version.snapshot.version === record.version && <em>当前</em>}
+                    {version.snapshot.version === (record.currentVersion ?? record.version) && (
+                      <em>当前</em>
+                    )}
                   </span>
                 </Button>
               );

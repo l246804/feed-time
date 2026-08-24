@@ -10,6 +10,10 @@ export interface RecordGroup {
   records: RecordItem[];
 }
 
+export function recordTimeOf(record: Pick<RecordItem, "recordTime" | "occurredAt">): string {
+  return record.recordTime ?? record.occurredAt;
+}
+
 export function localDayKey(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   const year = date.getFullYear();
@@ -21,7 +25,7 @@ export function localDayKey(value: string | Date): string {
 export function groupRecordsByDay(records: RecordItem[], windowMinutes: number): DayGroup[] {
   const byDay = new Map<string, RecordItem[]>();
   for (const record of records) {
-    const day = localDayKey(record.occurredAt);
+    const day = localDayKey(recordTimeOf(record));
     const dayRecords = byDay.get(day) ?? [];
     dayRecords.push(record);
     byDay.set(day, dayRecords);
@@ -37,16 +41,16 @@ export function groupRecordsByDay(records: RecordItem[], windowMinutes: number):
 
 export function groupRecords(records: RecordItem[], windowMinutes: number): RecordGroup[] {
   const chronological = [...records].sort(
-    (left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt),
+    (left, right) => Date.parse(recordTimeOf(left)) - Date.parse(recordTimeOf(right)),
   );
   const groups: RecordGroup[] = [];
   for (const record of chronological) {
     const latest = groups.at(-1);
     if (
       !latest ||
-      Date.parse(record.occurredAt) - Date.parse(latest.startAt) > windowMinutes * 60_000
+      Date.parse(recordTimeOf(record)) - Date.parse(latest.startAt) > windowMinutes * 60_000
     ) {
-      groups.push({ startAt: record.occurredAt, records: [record] });
+      groups.push({ startAt: recordTimeOf(record), records: [record] });
     } else {
       latest.records.push(record);
     }
@@ -54,7 +58,7 @@ export function groupRecords(records: RecordItem[], windowMinutes: number): Reco
   return groups.reverse().map((group) => ({
     startAt: group.startAt,
     records: [...group.records].sort(
-      (left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt),
+      (left, right) => Date.parse(recordTimeOf(right)) - Date.parse(recordTimeOf(left)),
     ),
   }));
 }

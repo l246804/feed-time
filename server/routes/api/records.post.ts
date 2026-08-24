@@ -2,7 +2,7 @@ import { readBody } from "h3";
 import { defineHandler } from "nitro";
 import { requireHouseholdSession } from "../../utils/auth";
 import { createRecord, validateRecordType } from "../../utils/records";
-import { asBody, optionalIsoTime, requireText } from "../../utils/validation";
+import { asBody, requireText } from "../../utils/validation";
 
 export default defineHandler(async (event) => {
   const body = asBody(await readBody(event));
@@ -14,7 +14,10 @@ export default defineHandler(async (event) => {
       babyId: requireText(body.babyId, "babyId"),
       caregiverId: session.caregiverId,
       type: validateRecordType(body.type),
-      occurredAt: optionalIsoTime(body.occurredAt),
+      recordTime: typeof body.recordTime === "string" ? body.recordTime : undefined,
+      remark: body.remark,
+      fieldValues: body.fieldValues,
+      occurredAt: typeof body.occurredAt === "string" ? body.occurredAt : undefined,
       data: body.data,
     }),
   };

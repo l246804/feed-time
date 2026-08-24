@@ -45,6 +45,12 @@ export interface RecordItem {
   caregiverId: string;
   caregiverNickname: string | null;
   type: RecordType;
+  recordTime?: string;
+  remark?: string | null;
+  fieldValues?: RecordData;
+  recordTypeSnapshot?: RecordTypeDefinition;
+  currentVersion?: number;
+  // Legacy aliases are removed after the remaining UI panels migrate.
   occurredAt: string;
   data: RecordData;
   status: RecordStatus;
@@ -57,6 +63,10 @@ export interface RecordSnapshot {
   recordId: string;
   version: number;
   type: RecordType;
+  recordTime?: string;
+  remark?: string | null;
+  fieldValues?: RecordData;
+  recordTypeSnapshot?: RecordTypeDefinition;
   occurredAt: string;
   data: RecordData;
 }

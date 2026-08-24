@@ -364,8 +364,9 @@ export async function createRecord(input: {
   babyId: string;
   caregiverId: string;
   type: RecordType;
-  occurredAt: string;
-  data: RecordData;
+  recordTime: string;
+  remark?: string;
+  fieldValues: RecordData;
 }): Promise<RecordItem> {
   const data = await sendJson<{ record: RecordItem }>("/api/records", input);
   return data.record;
@@ -376,8 +377,9 @@ export async function updateRecord(input: {
   householdId: string;
   caregiverId: string;
   expectedVersion: number;
-  occurredAt: string;
-  data: RecordData;
+  recordTime?: string;
+  remark?: string | null;
+  fieldValues: RecordData;
 }): Promise<RecordItem> {
   const data = await sendJson<{ record: RecordItem }>(`/api/records/${input.id}`, input, "PATCH");
   return data.record;

@@ -2,12 +2,7 @@ import { createError, getRouterParam, readBody } from "h3";
 import { defineHandler } from "nitro";
 import { requireHouseholdSession } from "../../../utils/auth";
 import { updateRecord } from "../../../utils/records";
-import {
-  asBody,
-  optionalIsoTime,
-  requirePositiveInteger,
-  requireText,
-} from "../../../utils/validation";
+import { asBody, requirePositiveInteger, requireText } from "../../../utils/validation";
 
 export default defineHandler(async (event) => {
   const id = getRouterParam(event, "id");
@@ -21,7 +16,10 @@ export default defineHandler(async (event) => {
       householdId,
       changedBy: session.caregiverId,
       expectedVersion: requirePositiveInteger(body.expectedVersion ?? body.version, "版本号"),
-      occurredAt: optionalIsoTime(body.occurredAt),
+      recordTime: typeof body.recordTime === "string" ? body.recordTime : undefined,
+      remark: body.remark,
+      fieldValues: body.fieldValues,
+      occurredAt: typeof body.occurredAt === "string" ? body.occurredAt : undefined,
       data: body.data,
     }),
   };

@@ -168,7 +168,7 @@ describe("记录编辑器", () => {
     expect(screen.getByRole("textbox", { name: "药名" })).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "剂量（ml）" })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "方式" }).textContent).toContain("口服");
-    expect(screen.getByRole("textbox", { name: "备注（必填）" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "备注（可选）" })).toBeTruthy();
   });
 
   it("新建数值记录带出类型定义中的默认值", () => {

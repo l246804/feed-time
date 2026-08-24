@@ -92,7 +92,11 @@ function initialData(
   record?: RecordItem,
   snapshot?: RecordSnapshot,
 ): RecordData {
-  if (snapshot?.data ?? record?.data) return { ...(snapshot?.data ?? record?.data) };
+  if (snapshot?.fieldValues ?? record?.fieldValues ?? snapshot?.data ?? record?.data) {
+    return {
+      ...(snapshot?.fieldValues ?? record?.fieldValues ?? snapshot?.data ?? record?.data),
+    };
+  }
   return defaultData(definition);
 }
 
@@ -280,14 +284,32 @@ export default function RecordEditor({
     () => sortedTypes(recordTypes.filter((definition) => definition.enabled)),
     [recordTypes],
   );
-  const initialType = snapshot?.type ?? record?.type ?? availableTypes[0]?.typeKey ?? "";
+  const snapshotDefinition = snapshot?.recordTypeSnapshot ?? record?.recordTypeSnapshot;
+  const initialType =
+    snapshotDefinition?.typeKey ??
+    snapshot?.type ??
+    record?.type ??
+    availableTypes[0]?.typeKey ??
+    "";
   const [type, setType] = useState(initialType);
-  const definition = typeFor(recordTypes, type);
-  const [occurredAt, setOccurredAt] = useState(
-    toLocalInput(snapshot?.occurredAt ?? record?.occurredAt ?? new Date().toISOString()),
+  const definition = snapshotDefinition ?? typeFor(recordTypes, type);
+  const [recordTime, setRecordTime] = useState(
+    toLocalInput(
+      snapshot?.recordTime ??
+        record?.recordTime ??
+        snapshot?.occurredAt ??
+        record?.occurredAt ??
+        new Date().toISOString(),
+    ),
   );
   const [data, setData] = useState<RecordData>(() =>
-    initialData(typeFor(recordTypes, initialType), record, snapshot),
+    initialData(snapshotDefinition ?? typeFor(recordTypes, initialType), record, snapshot),
+  );
+  const [remark, setRemark] = useState(
+    snapshot?.remark ??
+      record?.remark ??
+      (typeof snapshot?.data?.note === "string" ? snapshot.data.note : undefined) ??
+      (typeof record?.data?.note === "string" ? record.data.note : ""),
   );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -297,7 +319,9 @@ export default function RecordEditor({
   const flowTypeStep = flow && !editing && flowStep === 0;
   const versionsLabel = useMemo(() => {
     if (!record) return "新增记录";
-    return snapshot ? `编辑 v${snapshot.version}` : `编辑 v${record.version}`;
+    return snapshot
+      ? `编辑 v${snapshot.version}`
+      : `编辑 v${record.currentVersion ?? record.version}`;
   }, [record, snapshot]);
 
   useEffect(() => {
@@ -362,17 +386,19 @@ export default function RecordEditor({
             id: record.id,
             householdId: session.householdId,
             caregiverId: session.caregiverId,
-            expectedVersion: record.version,
-            occurredAt: fromLocalInput(occurredAt),
-            data,
+            expectedVersion: record.currentVersion ?? record.version,
+            recordTime: fromLocalInput(recordTime),
+            remark,
+            fieldValues: data,
           })
         : await createRecord({
             householdId: session.householdId,
             babyId,
             caregiverId: session.caregiverId,
             type,
-            occurredAt: fromLocalInput(occurredAt),
-            data,
+            recordTime: fromLocalInput(recordTime),
+            remark,
+            fieldValues: data,
           });
       onSaved(saved);
     } catch (cause) {
@@ -459,18 +485,18 @@ export default function RecordEditor({
       {!flowTypeStep && (
         <>
           <div className="field-stack">
-            <label className="field-label" htmlFor="occurred-at">
-              发生时间
+            <label className="field-label" htmlFor="record-time">
+              记录时间
             </label>
             <div className="date-input-wrap">
               <span aria-hidden="true" className="i-lucide-calendar-clock date-input-icon" />
               <input
                 className="text-input date-input"
-                id="occurred-at"
+                id="record-time"
                 required
                 type="datetime-local"
-                value={occurredAt}
-                onChange={(event) => setOccurredAt(event.target.value)}
+                value={recordTime}
+                onChange={(event) => setRecordTime(event.target.value)}
               />
             </div>
             <span className="field-hint">默认当前时间，可修改为补记时间</span>
@@ -512,17 +538,16 @@ export default function RecordEditor({
           )}
 
           <div className="field-stack">
-            <label className="field-label" htmlFor="record-note">
-              备注（必填）
+            <label className="field-label" htmlFor="record-remark">
+              备注（可选）
             </label>
             <textarea
-              aria-label="备注（必填）"
+              aria-label="备注（可选）"
               className="text-input note-input"
-              id="record-note"
+              id="record-remark"
               placeholder="补充当时的情况，方便家人理解"
-              required
-              value={(data.note as string | undefined) ?? ""}
-              onChange={(event) => setValue("note", event.target.value)}
+              value={remark}
+              onChange={(event) => setRemark(event.target.value)}
             />
           </div>
         </>
