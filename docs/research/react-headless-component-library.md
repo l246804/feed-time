@@ -12,7 +12,7 @@ The historical recommendation was **Base UI (`@base-ui/react`)**. It is no longe
 
 Base UI is the best overall fit for this project's criteria because its official documentation explicitly covers **Vite**, React 17+, WAI-ARIA behavior, touch-specific interaction, iOS/mobile keyboard concerns, controlled state, unstyled rendering, and TypeScript. Its package is also tree-shakable and currently exposes a relatively small direct runtime dependency set. The strongest alternative is React Aria Components when adaptive interaction and internationalized accessibility are weighted above dependency footprint; Radix is the strongest mature low-level alternative.
 
-This research was the selection input for the current React client. The application uses `src/main.tsx`, `@vitejs/plugin-react`, Base UI primitives, and UnoCSS; Vite+ provides the build and test toolchain ([Vite+ framework support](https://viteplus.dev/guide/why), [Vite+ React template](https://viteplus.dev/guide/create), [Vite+ build](https://viteplus.dev/guide/build)).
+This research was the historical selection input for an earlier React client. The current application uses `src/main.tsx`, `@vitejs/plugin-react`, Material UI v9, and MUI theme components; Vite+ still provides the build and test toolchain ([Vite+ framework support](https://viteplus.dev/guide/why), [Vite+ React template](https://viteplus.dev/guide/create), [Vite+ build](https://viteplus.dev/guide/build)).
 
 ## Evaluation method
 
@@ -97,11 +97,11 @@ The rating words below are comparative judgments from the cited evidence, not ve
 
 Vite+ documents React support and provides a React TypeScript template; its build command is the standard Vite production build ([why Vite+](https://viteplus.dev/guide/why), [create](https://viteplus.dev/guide/create), [build](https://viteplus.dev/guide/build)). That means the normal compatibility baseline is a React package with a valid React peer range and ordinary ESM/type exports. Base UI goes further by explicitly naming Vite support, so it has the lowest compatibility uncertainty in this comparison.
 
-The repository is now a React application: it mounts from `src/main.tsx`, configures `@vitejs/plugin-react`, and exercises Base UI Drawer, Dialog, Select and NumberField through the production build and DOM tests. No second headless component library is installed.
+At the time of this research, the repository was a React application that exercised Base UI primitives through the production build and DOM tests. The current application has replaced those primitives with Material UI v9; no headless component library is installed.
 
 ## Recommendation tradeoffs
 
-Base UI wins because it is the only candidate with direct official Vite evidence and unusually specific first-party documentation for touch, iOS and software-keyboard behavior, while still providing the expected headless properties: accessible primitives, controlled state, no prescribed CSS and strong TypeScript. The package manifest also keeps the direct runtime graph comparatively small.
+The historical comparison selected Base UI because it was the only candidate with direct official Vite evidence and unusually specific first-party documentation for touch, iOS and software-keyboard behavior. That conclusion is superseded by the product decision to use Material UI v9.
 
 The choice is not unconditional:
 
@@ -110,7 +110,7 @@ The choice is not unconditional:
 3. **Prefer Headless UI** if the product is already Tailwind-centered and its component coverage is sufficient. Treat touch behavior as a test requirement because the reviewed docs provide less explicit mobile evidence.
 4. **Prefer Ark UI** if cross-framework parity or Zag.js state machines justify a substantially larger dependency graph.
 
-For the stated criteria and the current Vite+ client-SPA, record **Base UI** as the adopted component baseline. New components should use Base UI when coverage exists; product-specific combinations such as the timeline and unified record editor remain application components.
+For the historical criteria, the research recorded **Base UI** as its recommendation. It is not the current component baseline; new production components follow ADR 0006 and use Material UI v9 first.
 
 ## Primary sources
 

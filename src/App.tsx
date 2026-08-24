@@ -857,6 +857,11 @@ function AppContent() {
     return (
       <RecordTypeEditorView
         onBack={closeRecordTypeEditor}
+        onRecordTypeChange={(updated) => {
+          setRecordTypes((current) =>
+            current.map((item) => (item.id === updated.id ? updated : item)),
+          );
+        }}
         onSaved={(saved) => {
           setRecordTypes((current) =>
             editing

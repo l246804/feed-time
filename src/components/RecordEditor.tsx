@@ -295,6 +295,10 @@ export default function RecordEditor({
   }
 
   async function save(): Promise<void> {
+    if (!recordTime) {
+      setError("请选择记录时间");
+      return;
+    }
     if (!definition) {
       setError("记录类型不存在或已被移除");
       return;

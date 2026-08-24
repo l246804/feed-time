@@ -21,14 +21,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": [
-    "src",
-    "server",
-    "utils",
-    "routes",
-    "tests",
-    "vite",
-    "uno.config.ts",
-    "vite.config.ts"
-  ]
+  "include": ["src", "server", "utils", "routes", "tests", "vite", "vite.config.ts"]
 }

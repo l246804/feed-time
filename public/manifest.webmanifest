@@ -1,7 +1,7 @@
 {
   "name": "喂养时光",
   "short_name": "喂养时光",
-  "description": "家庭照护者共同记录宝宝喂养、尿布与体温",
+  "description": "家庭照护者共同记录宝宝的日常",
   "lang": "zh-CN",
   "start_url": "/",
   "scope": "/",

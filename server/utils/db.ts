@@ -156,7 +156,7 @@ CREATE INDEX idx_record_household_record_time ON record(household_id, record_tim
 CREATE INDEX idx_revision_record_version ON record_revision(record_id, version DESC);
 `;
 
-const FINAL_MIGRATION = { version: "0008-final-snapshot-model", sql: FINAL_SCHEMA };
+const FINAL_MIGRATION = { version: "0009-final-snapshot-reset", sql: FINAL_SCHEMA };
 
 function rowsOf<T>(result: unknown): T[] {
   const rows = (result as { rows?: T[] } | undefined)?.rows;

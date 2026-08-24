@@ -97,14 +97,17 @@ export default function RecordTypeEditorView({
   session,
   recordType,
   onBack,
+  onRecordTypeChange,
   onSaved,
 }: {
   session: Session;
   recordType?: RecordTypeDefinition;
   onBack: () => void;
+  onRecordTypeChange?: (recordType: RecordTypeDefinition) => void;
   onSaved: (recordType: RecordTypeDefinition) => void;
 }) {
-  const editing = recordType !== undefined;
+  const [currentRecordType, setCurrentRecordType] = useState(recordType);
+  const editing = currentRecordType !== undefined;
   const [name, setName] = useState(recordType?.name ?? "");
   const [icon, setIcon] = useState(recordType?.icon ?? "favorite");
   const [fields, setFields] = useState<DraftField[]>(
@@ -120,6 +123,7 @@ export default function RecordTypeEditorView({
   >(null);
 
   useEffect(() => {
+    setCurrentRecordType(recordType);
     setName(recordType?.name ?? "");
     setIcon(recordType?.icon ?? "favorite");
     setFields(recordType ? draftFieldsFromDefinition(recordType) : []);
@@ -138,29 +142,32 @@ export default function RecordTypeEditorView({
   }
 
   async function saveFieldDraft(draft: RecordFieldDraft): Promise<void> {
-    if (!recordType) return;
+    if (!currentRecordType) return;
     const payload = fieldDraftPayload(draft);
     const updated = fieldDialog?.field
       ? await updateRecordField(session.householdId, fieldDialog.field.id, payload)
       : await createRecordField(session.householdId, {
-          recordTypeId: recordType.id,
+          recordTypeId: currentRecordType.id,
           ...payload,
           name: payload.name,
           kind: payload.kind,
         });
+    setCurrentRecordType(updated);
+    onRecordTypeChange?.(updated);
     setFieldDialog(null);
-    onSaved(updated);
   }
 
   async function moveExistingField(
     field: RecordTypeDefinition["fields"][number],
     direction: "up" | "down",
   ): Promise<void> {
-    if (!recordType) return;
+    if (!currentRecordType) return;
     setSaving(true);
     setError("");
     try {
-      onSaved(await moveRecordField(session.householdId, field.id, direction));
+      const updated = await moveRecordField(session.householdId, field.id, direction);
+      setCurrentRecordType(updated);
+      onRecordTypeChange?.(updated);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "字段移动失败，请稍后重试");
     } finally {
@@ -169,11 +176,13 @@ export default function RecordTypeEditorView({
   }
 
   async function confirmDeleteExistingField(): Promise<void> {
-    if (!recordType || !pendingFieldDelete) return;
+    if (!currentRecordType || !pendingFieldDelete) return;
     setSaving(true);
     setError("");
     try {
-      onSaved(await deleteRecordField(session.householdId, pendingFieldDelete.id));
+      const updated = await deleteRecordField(session.householdId, pendingFieldDelete.id);
+      setCurrentRecordType(updated);
+      onRecordTypeChange?.(updated);
       setPendingFieldDelete(null);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "字段删除失败，请稍后重试");
@@ -227,7 +236,7 @@ export default function RecordTypeEditorView({
     setError("");
     try {
       const saved = editing
-        ? await updateRecordType(session.householdId, recordType.id, {
+        ? await updateRecordType(session.householdId, currentRecordType?.id ?? "", {
             name: trimmedName,
             icon,
           })
@@ -384,10 +393,10 @@ export default function RecordTypeEditorView({
 
             {editing ? (
               <Stack spacing={1}>
-                {recordType.fields.length === 0 ? (
+                {currentRecordType?.fields.length === 0 ? (
                   <Typography color="text.secondary">当前类型只记录备注。</Typography>
                 ) : (
-                  recordType.fields.map((field, index) => (
+                  currentRecordType?.fields.map((field, index) => (
                     <Stack
                       direction="row"
                       key={field.id}
@@ -419,7 +428,7 @@ export default function RecordTypeEditorView({
                         </Button>
                         <Button
                           aria-label={`下移字段${field.name}`}
-                          disabled={index === recordType.fields.length - 1 || saving}
+                          disabled={index === (currentRecordType?.fields.length ?? 0) - 1 || saving}
                           onClick={() => void moveExistingField(field, "down")}
                           size="small"
                           startIcon={<ArrowDownwardIcon />}

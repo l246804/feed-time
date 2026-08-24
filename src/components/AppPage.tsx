@@ -10,7 +10,6 @@ export default function AppPage({
   headerAction,
   footer,
   children,
-  className,
 }: {
   title: string;
   eyebrow?: string;
@@ -19,12 +18,10 @@ export default function AppPage({
   headerAction?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
-  className?: string;
 }) {
   return (
     <Box
       aria-label={title}
-      className={className}
       component="main"
       sx={{ display: "flex", flexDirection: "column", height: "100dvh", overflow: "hidden" }}
     >
