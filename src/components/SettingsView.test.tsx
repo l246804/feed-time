@@ -368,4 +368,75 @@ describe("动态记录设置", () => {
     expect(screen.getByText("历史只读")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "启用旧版喂养" })).toBeNull();
   });
+
+  it("通过上移下移立即调整类型顺序并打开编辑入口", async () => {
+    const sleepType: RecordTypeDefinition = {
+      id: "sleep-id",
+      typeKey: "sleep",
+      name: "睡眠",
+      icon: "bedtime",
+      sortOrder: 1,
+      enabled: true,
+      fields: [],
+    };
+    const onEditRecordType = vi.fn();
+    const onRecordTypesChange = vi.fn();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          recordTypes: [sleepType, recordTypes[0]],
+        }),
+      ),
+    );
+
+    render(
+      <SettingsView
+        config={config}
+        onAddRecordType={() => undefined}
+        onConfigChange={() => undefined}
+        onEditRecordType={onEditRecordType}
+        onRecordTypesChange={onRecordTypesChange}
+        recordTypes={[recordTypes[0], sleepType]}
+        session={session}
+      />,
+    );
+
+    expect((screen.getByRole("button", { name: "上移用药" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect((screen.getByRole("button", { name: "下移睡眠" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "下移用药" }));
+    await waitFor(() => expect(onRecordTypesChange).toHaveBeenCalledOnce());
+    expect(onEditRecordType).not.toHaveBeenCalled();
+    expect(vi.mocked(globalThis.fetch).mock.calls[0][0]).toBe("/api/record-types/medicine-id/move");
+    fireEvent.click(screen.getByRole("button", { name: "编辑用药" }));
+    expect(onEditRecordType).toHaveBeenCalledWith(recordTypes[0]);
+  });
+
+  it("永久删除前要求确认并从设置列表移除类型", async () => {
+    const onRecordTypesChange = vi.fn();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ recordTypes: [] })),
+    );
+    render(
+      <SettingsView
+        config={config}
+        onAddRecordType={() => undefined}
+        onConfigChange={() => undefined}
+        onRecordTypesChange={onRecordTypesChange}
+        recordTypes={recordTypes}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "删除用药" }));
+    expect(screen.getByRole("dialog", { name: "删除用药" })).toBeTruthy();
+    expect(screen.getByText("删除后不会影响已经保存的记录。此操作无法撤销。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    await waitFor(() => expect(onRecordTypesChange).toHaveBeenCalledOnce());
+    expect(vi.mocked(globalThis.fetch).mock.calls[0][0]).toBe("/api/record-types/medicine-id");
+    expect(vi.mocked(globalThis.fetch).mock.calls[0][1]).toMatchObject({ method: "DELETE" });
+  });
 });

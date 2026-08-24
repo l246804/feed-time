@@ -102,16 +102,29 @@ function isRecordFlowLocation(): boolean {
 function isRecordTypeEditorLocation(): boolean {
   return (
     typeof window !== "undefined" &&
-    new URL(window.location.href).searchParams.get("view") === RECORD_TYPE_EDITOR_QUERY
+    [RECORD_TYPE_EDITOR_QUERY, "edit-record-type"].includes(
+      new URL(window.location.href).searchParams.get("view") ?? "",
+    )
   );
 }
 
-function recordTypeEditorUrl(open: boolean): string {
+function recordTypeEditorIdFromLocation(): string | null {
+  if (typeof window === "undefined") return null;
+  const url = new URL(window.location.href);
+  return url.searchParams.get("view") === "edit-record-type"
+    ? url.searchParams.get("recordTypeId")
+    : null;
+}
+
+function recordTypeEditorUrl(open: boolean, recordTypeId?: string): string {
   const url = new URL(window.location.href);
   url.searchParams.delete("recordId");
   url.searchParams.delete("step");
-  if (open) url.searchParams.set("view", RECORD_TYPE_EDITOR_QUERY);
-  else url.searchParams.set("view", "settings");
+  url.searchParams.delete("recordTypeId");
+  if (open) {
+    url.searchParams.set("view", recordTypeId ? "edit-record-type" : RECORD_TYPE_EDITOR_QUERY);
+    if (recordTypeId) url.searchParams.set("recordTypeId", recordTypeId);
+  } else url.searchParams.set("view", "settings");
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -687,6 +700,7 @@ function AppContent() {
   const [recordEdit, setRecordEdit] = useState<{ snapshot?: RecordSnapshot } | null>(null);
   const [recordFlowOpen, setRecordFlowOpen] = useState(isRecordFlowLocation);
   const [recordTypeEditorOpen, setRecordTypeEditorOpen] = useState(isRecordTypeEditorLocation);
+  const [recordTypeEditorId, setRecordTypeEditorId] = useState(recordTypeEditorIdFromLocation);
   const [babyDialogOpen, setBabyDialogOpen] = useState(false);
   const [loadingContext, setLoadingContext] = useState(Boolean(session));
   const [loadingRecords, setLoadingRecords] = useState(false);
@@ -697,6 +711,7 @@ function AppContent() {
     function syncLocation(): void {
       setRecordFlowOpen(isRecordFlowLocation());
       setRecordTypeEditorOpen(isRecordTypeEditorLocation());
+      setRecordTypeEditorId(recordTypeEditorIdFromLocation());
       setView(mainViewFromLocation());
       const recordRoute = recordRouteFromLocation();
       if (recordRoute) {
@@ -819,13 +834,14 @@ function AppContent() {
     setRecordFlowOpen(true);
   }
 
-  function openRecordTypeEditor(): void {
+  function openRecordTypeEditor(recordTypeId?: string): void {
     window.history.pushState(
-      { ...window.history.state, recordTypeEditor: true },
+      { ...window.history.state, recordTypeEditor: true, recordTypeId },
       "",
-      recordTypeEditorUrl(true),
+      recordTypeEditorUrl(true, recordTypeId),
     );
     setRecordTypeEditorOpen(true);
+    setRecordTypeEditorId(recordTypeId ?? null);
   }
 
   function closeRecordTypeEditor(): void {
@@ -835,6 +851,7 @@ function AppContent() {
       setView("settings");
     }
     setRecordTypeEditorOpen(false);
+    setRecordTypeEditorId(null);
   }
 
   function closeRecordFlow(): void {
@@ -942,14 +959,29 @@ function AppContent() {
   }
 
   if (recordTypeEditorOpen) {
+    const editingRecordType = recordTypeEditorId
+      ? recordTypes.find((recordType) => recordType.id === recordTypeEditorId)
+      : undefined;
+    if (recordTypeEditorId && !editingRecordType) {
+      return (
+        <div className="app-shell">
+          <div className="loading-state">正在加载记录类型…</div>
+        </div>
+      );
+    }
     return (
       <div className="app-shell">
         <RecordTypeEditorView
           onBack={closeRecordTypeEditor}
-          onSaved={(created) => {
-            setRecordTypes((current) => [...current, created]);
+          onSaved={(saved) => {
+            setRecordTypes((current) =>
+              editingRecordType
+                ? current.map((recordType) => (recordType.id === saved.id ? saved : recordType))
+                : [...current, saved],
+            );
             closeRecordTypeEditor();
           }}
+          recordType={editingRecordType}
           session={session}
         />
       </div>
@@ -1037,6 +1069,7 @@ function AppContent() {
             config={config}
             onAddRecordType={openRecordTypeEditor}
             onConfigChange={setConfig}
+            onEditRecordType={(recordType) => openRecordTypeEditor(recordType.id)}
             onRecordTypesChange={setRecordTypes}
             recordTypes={recordTypes}
             session={session}

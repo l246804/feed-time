@@ -157,6 +157,30 @@ export async function updateRecordType(
   return data.recordType;
 }
 
+export async function moveRecordType(
+  householdId: string,
+  id: string,
+  direction: "up" | "down",
+): Promise<RecordTypeDefinition[]> {
+  const data = await sendJson<{ recordTypes: RecordTypeDefinition[] }>(
+    `/api/record-types/${id}/move`,
+    { householdId, direction },
+  );
+  return data.recordTypes;
+}
+
+export async function deleteRecordType(
+  householdId: string,
+  id: string,
+): Promise<RecordTypeDefinition[]> {
+  const data = await sendJson<{ recordTypes: RecordTypeDefinition[] }>(
+    `/api/record-types/${id}`,
+    { householdId },
+    "DELETE",
+  );
+  return data.recordTypes;
+}
+
 export async function updateRecordField(
   householdId: string,
   id: string,

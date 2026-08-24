@@ -322,4 +322,99 @@ describe("动态记录类型 API", () => {
       ),
     ).toBe(true);
   });
+
+  it("记录类型支持编辑、恢复、上下移动和永久删除且不影响已有记录", async () => {
+    const first = await postJson(testServer.base, "/api/record-types", {
+      householdId,
+      name: "睡眠",
+      icon: "bedtime",
+      fields: [],
+    });
+    const second = await postJson(testServer.base, "/api/record-types", {
+      householdId,
+      name: "体温记录",
+      icon: "thermostat",
+      fields: [],
+    });
+    const firstDefinition = first.data.recordType as {
+      id: string;
+      typeKey: string;
+      name: string;
+      icon: string;
+    };
+    const secondDefinition = second.data.recordType as { id: string; typeKey: string };
+    const savedRecord = await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      type: firstDefinition.typeKey,
+      data: { note: "午睡" },
+    });
+
+    const edited = await sendJson(
+      testServer.base,
+      `/api/record-types/${firstDefinition.id}`,
+      { householdId, name: "午睡", icon: "hotel" },
+      "PATCH",
+    );
+    const disabled = await sendJson(
+      testServer.base,
+      `/api/record-types/${firstDefinition.id}`,
+      { householdId, enabled: false },
+      "PATCH",
+    );
+    const restored = await sendJson(
+      testServer.base,
+      `/api/record-types/${firstDefinition.id}`,
+      { householdId, enabled: true },
+      "PATCH",
+    );
+    const movedDown = await sendJson(
+      testServer.base,
+      `/api/record-types/${firstDefinition.id}/move`,
+      { householdId, direction: "down" },
+      "POST",
+    );
+    const movedUp = await sendJson(
+      testServer.base,
+      `/api/record-types/${firstDefinition.id}/move`,
+      { householdId, direction: "up" },
+      "POST",
+    );
+    const deleted = await sendJson(
+      testServer.base,
+      `/api/record-types/${secondDefinition.id}`,
+      { householdId },
+      "DELETE",
+    );
+    const catalog = await getJson(testServer.base, `/api/record-types?householdId=${householdId}`);
+    const records = await getJson(
+      testServer.base,
+      `/api/records?householdId=${householdId}&babyId=${babyId}`,
+    );
+
+    expect(edited.status).toBe(200);
+    expect(edited.data.recordType).toMatchObject({ name: "午睡", icon: "hotel" });
+    expect(disabled.data.recordType).toMatchObject({ enabled: false });
+    expect(restored.data.recordType).toMatchObject({ enabled: true });
+    expect(movedDown.status).toBe(200);
+    expect(movedUp.status).toBe(200);
+    const typeIndex = (types: { id: string }[], id: string) =>
+      types.findIndex((recordType) => recordType.id === id);
+    expect(typeIndex(movedDown.data.recordTypes, firstDefinition.id)).toBeGreaterThan(
+      typeIndex(movedDown.data.recordTypes, secondDefinition.id),
+    );
+    expect(typeIndex(movedUp.data.recordTypes, firstDefinition.id)).toBeLessThan(
+      typeIndex(movedUp.data.recordTypes, secondDefinition.id),
+    );
+    expect(deleted.status).toBe(200);
+    expect(catalog.data.recordTypes).toContainEqual(
+      expect.objectContaining({ id: firstDefinition.id }),
+    );
+    expect(catalog.data.recordTypes).not.toContainEqual(
+      expect.objectContaining({ id: secondDefinition.id }),
+    );
+    expect(records.data.records).toContainEqual(
+      expect.objectContaining({ id: savedRecord.data.record.id, type: firstDefinition.typeKey }),
+    );
+  });
 });

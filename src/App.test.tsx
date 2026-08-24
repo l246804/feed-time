@@ -19,7 +19,7 @@ function setMediaQueries({ dark = false, wide = false } = {}): void {
   );
 }
 
-function mockLoadedHousehold(): void {
+function mockLoadedHousehold(recordTypes: unknown[] = []): void {
   window.localStorage.setItem(
     "feedtime.session",
     JSON.stringify({
@@ -58,7 +58,7 @@ function mockLoadedHousehold(): void {
       return new Response(JSON.stringify({ babies: [{ id: "baby-1", name: "团团" }] }));
     }
     if (path.startsWith("/api/record-types?")) {
-      return new Response(JSON.stringify({ recordTypes: [] }));
+      return new Response(JSON.stringify({ recordTypes }));
     }
     if (path.startsWith("/api/records?")) {
       return new Response(JSON.stringify({ records: [] }));
@@ -124,6 +124,34 @@ describe("React 应用引导", () => {
     expect(screen.getByRole("button", { name: "新增" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
     expect(await screen.findByRole("heading", { name: "记录配置" })).toBeTruthy();
+  });
+
+  it("从设置进入已有记录类型的 MUI 全页编辑器", async () => {
+    setMediaQueries();
+    mockLoadedHousehold([
+      {
+        id: "sleep-id",
+        typeKey: "sleep",
+        name: "睡眠",
+        icon: "bedtime",
+        sortOrder: 0,
+        enabled: true,
+        fields: [],
+      },
+    ]);
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "记录时间线" });
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    await screen.findByRole("heading", { name: "记录配置" });
+    fireEvent.click(screen.getByRole("button", { name: "编辑睡眠" }));
+
+    expect(await screen.findByRole("main", { name: "编辑记录类型" })).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "类型名称" }) as HTMLInputElement).value).toBe(
+      "睡眠",
+    );
+    expect(window.location.search).toContain("view=edit-record-type");
+    expect(window.location.search).toContain("recordTypeId=sleep-id");
   });
 
   it("新家庭还没有宝宝时也能从 MUI 主导航进入空记录类型设置", async () => {

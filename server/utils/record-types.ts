@@ -751,6 +751,82 @@ export async function updateRecordType(
   return updated;
 }
 
+export type RecordTypeMoveDirection = "up" | "down";
+
+export async function moveRecordType(
+  householdId: string,
+  id: string,
+  direction: RecordTypeMoveDirection,
+): Promise<RecordTypeDefinition[]> {
+  await ensureHouseholdRecordTypes(householdId);
+  if (direction !== "up" && direction !== "down") {
+    throw createError({ statusCode: 400, statusMessage: "记录类型移动方向无效" });
+  }
+
+  await withTransaction(async (db) => {
+    const rows = rowsOf<TypeRow>(
+      await db.sql`
+        SELECT id, type_key, name, icon, sort_order, enabled
+        FROM record_type_definition
+        WHERE household_id = ${householdId}
+        ORDER BY sort_order ASC, name ASC, id ASC
+      `,
+    );
+    const currentIndex = rows.findIndex((row) => row.id === id);
+    if (currentIndex < 0) throwNotFound("记录类型不存在");
+    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+    if (targetIndex < 0 || targetIndex >= rows.length) return;
+    [rows[currentIndex], rows[targetIndex]] = [rows[targetIndex], rows[currentIndex]];
+    const now = new Date().toISOString();
+    for (const [sortOrder, row] of rows.entries()) {
+      await db.sql`
+        UPDATE record_type_definition
+        SET sort_order = ${sortOrder}, updated_at = ${now}
+        WHERE id = ${row.id} AND household_id = ${householdId}
+      `;
+    }
+  });
+
+  return getRecordTypes(householdId);
+}
+
+export async function deleteRecordType(
+  householdId: string,
+  id: string,
+): Promise<RecordTypeDefinition[]> {
+  await ensureHouseholdRecordTypes(householdId);
+  await withTransaction(async (db) => {
+    const existing = rowsOf<{ id: string }>(
+      await db.sql`
+        SELECT id FROM record_type_definition
+        WHERE id = ${id} AND household_id = ${householdId}
+        LIMIT 1
+      `,
+    )[0];
+    if (!existing) throwNotFound("记录类型不存在");
+    await db.sql`
+      DELETE FROM record_type_definition
+      WHERE id = ${id} AND household_id = ${householdId}
+    `;
+    const remaining = rowsOf<{ id: string }>(
+      await db.sql`
+        SELECT id FROM record_type_definition
+        WHERE household_id = ${householdId}
+        ORDER BY sort_order ASC, name ASC, id ASC
+      `,
+    );
+    const now = new Date().toISOString();
+    for (const [sortOrder, row] of remaining.entries()) {
+      await db.sql`
+        UPDATE record_type_definition
+        SET sort_order = ${sortOrder}, updated_at = ${now}
+        WHERE id = ${row.id} AND household_id = ${householdId}
+      `;
+    }
+  });
+  return getRecordTypes(householdId);
+}
+
 interface OwnedFieldRow {
   id: string;
   type_key: string;
