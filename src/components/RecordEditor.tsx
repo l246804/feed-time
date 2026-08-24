@@ -109,6 +109,24 @@ function fieldLabel(field: RecordFieldDefinition): string {
   return field.unit ? `${field.name}（${field.unit}）` : field.name;
 }
 
+function normalizeRecordData(definition: RecordTypeDefinition, data: RecordData): RecordData {
+  const normalized = { ...data };
+  for (const field of definition.fields) {
+    const value = normalized[field.fieldKey];
+    if (field.kind !== "number" || typeof value !== "string") continue;
+    if (value.trim() === "") {
+      delete normalized[field.fieldKey];
+      continue;
+    }
+    const numberValue = Number(value);
+    if (!Number.isFinite(numberValue)) {
+      throw new Error(`${field.name}必须是数字`);
+    }
+    normalized[field.fieldKey] = numberValue;
+  }
+  return normalized;
+}
+
 function FieldInput({
   field,
   value,
@@ -163,14 +181,13 @@ function FieldInput({
       label={label}
       onChange={(event) => {
         const next = event.target.value;
-        if (field.kind === "number") {
-          onChange(next === "" ? undefined : Number(next));
-        } else {
-          onChange(next || undefined);
-        }
+        onChange(next || undefined);
       }}
       required={field.required && field.enabled}
-      type={field.kind === "number" ? "text" : "text"}
+      slotProps={
+        field.kind === "number" ? { htmlInput: { min: 0, step: field.step ?? "any" } } : undefined
+      }
+      type="text"
       value={value ?? ""}
     />
   );
@@ -298,6 +315,13 @@ export default function RecordEditor({
       setError("记录类型不存在或已被移除");
       return;
     }
+    let fieldValues: RecordData;
+    try {
+      fieldValues = normalizeRecordData(definition, data);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "数值格式无效");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -308,7 +332,7 @@ export default function RecordEditor({
             expectedVersion: record.currentVersion,
             recordTime: fromLocalInput(recordTime),
             remark,
-            fieldValues: data,
+            fieldValues,
           })
         : await createRecord({
             householdId: session.householdId,
@@ -316,7 +340,7 @@ export default function RecordEditor({
             type,
             recordTime: fromLocalInput(recordTime),
             remark,
-            fieldValues: data,
+            fieldValues,
           });
       onSaved(saved);
     } catch (cause) {

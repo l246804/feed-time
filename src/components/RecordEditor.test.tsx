@@ -195,6 +195,31 @@ describe("记录编辑器", () => {
     );
   });
 
+  it("编辑小数数值时保留输入中的小数点", () => {
+    const numberTypes: RecordTypeDefinition[] = [
+      {
+        ...recordTypes[0],
+        fields: [{ ...recordTypes[0].fields[0], step: 0.1, defaultValue: undefined }],
+      },
+    ];
+    render(
+      <RecordEditor
+        babyId="baby"
+        flow
+        recordTypes={numberTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    const input = screen.getByRole("textbox", { name: "奶量（ml）" }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "36." } });
+
+    expect(input.value).toBe("36.");
+  });
+
   it("切换类型时使用对应字典默认项", () => {
     render(
       <RecordEditor

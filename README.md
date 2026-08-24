@@ -7,7 +7,7 @@
 - 前端：React 19 + TypeScript + Material UI v9，界面与表单统一使用 MUI 组件
 - 图标与日期时间：Material Icons 与免费的 MUI X 日期时间选择器
 - 后端：Nitro v3 + H3，服务端代码统一位于根目录 `server/`
-- 数据：Nitro Database + SQLite；启动时重建为空的规范表结构，记录保存类型定义快照并通过修订表记录历史版本
+- 数据：Nitro Database + SQLite；首次初始化或该版本迁移时重建规范表结构，记录保存类型定义快照并通过修订表记录历史版本
 - 构建与测试：Vite+ (`vp`)、Oxlint/Oxfmt、Vitest、Testing Library
 
 ## 开发
