@@ -5,7 +5,6 @@ import {
   enforceJoinRateLimit,
   recordFailedJoinAttempt,
 } from "../../../utils/auth";
-import { getHouseholdConfig } from "../../../utils/config";
 import { joinHousehold } from "../../../utils/households";
 import { asBody, requireText } from "../../../utils/validation";
 
@@ -23,5 +22,5 @@ export default defineHandler(async (event) => {
     throw error;
   }
   clearJoinAttempts(event);
-  return { ...joined, config: await getHouseholdConfig(joined.household.id) };
+  return joined;
 });

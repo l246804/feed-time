@@ -220,6 +220,33 @@ describe("记录编辑器", () => {
     expect(input.value).toBe("36.");
   });
 
+  it("保存前拒绝不符合步进的数值", () => {
+    const numberTypes: RecordTypeDefinition[] = [
+      {
+        ...recordTypes[0],
+        fields: [{ ...recordTypes[0].fields[0], step: 0.1, defaultValue: undefined }],
+      },
+    ];
+    render(
+      <RecordEditor
+        babyId="baby"
+        flow
+        recordTypes={numberTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "奶量（ml）" }), {
+      target: { value: "36.05" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(screen.getByRole("alert").textContent).toContain("按 0.1 ml 步进填写");
+  });
+
   it("切换类型时使用对应字典默认项", () => {
     render(
       <RecordEditor

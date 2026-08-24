@@ -84,6 +84,7 @@ describe("家庭、宝宝与服务端配置", () => {
     expect(joined.status).toBe(200);
     expect(joined.data.household.id).toBe(first.data.household.id);
     expect(joined.data.caregiver.nickname).toBe("爸爸");
+    expect(joined.data.config).toBeUndefined();
   });
 
   it("不存在的家庭不能读取或创建配置", async () => {

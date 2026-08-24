@@ -109,6 +109,11 @@ function fieldLabel(field: RecordFieldDefinition): string {
   return field.unit ? `${field.name}（${field.unit}）` : field.name;
 }
 
+function followsStep(value: number, step: number): boolean {
+  const quotient = value / step;
+  return Math.abs(quotient - Math.round(quotient)) < 1e-9;
+}
+
 function normalizeRecordData(definition: RecordTypeDefinition, data: RecordData): RecordData {
   const normalized = { ...data };
   for (const field of definition.fields) {
@@ -121,6 +126,14 @@ function normalizeRecordData(definition: RecordTypeDefinition, data: RecordData)
     const numberValue = Number(value);
     if (!Number.isFinite(numberValue)) {
       throw new Error(`${field.name}必须是数字`);
+    }
+    if (numberValue < 0) {
+      throw new Error(`${field.name}必须是大于等于 0 的数字`);
+    }
+    if (field.step !== undefined && !followsStep(numberValue, field.step)) {
+      throw new Error(
+        `${field.name}必须按 ${field.step}${field.unit ? ` ${field.unit}` : ""} 步进填写`,
+      );
     }
     normalized[field.fieldKey] = numberValue;
   }

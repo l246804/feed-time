@@ -94,7 +94,6 @@ export async function joinHousehold(
 ): Promise<{
   household: { id: string; name: string };
   caregiver: { id: string; nickname: string };
-  config: HouseholdConfig;
   sessionToken: string;
 }> {
   return sendJson("/api/households/join", { code, nickname });
