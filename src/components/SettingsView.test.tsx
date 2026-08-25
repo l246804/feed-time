@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { HouseholdConfig, RecordTypeDefinition, Session } from "../types/app";
+import type { Baby, HouseholdConfig, RecordTypeDefinition, Session } from "../types/app";
 import SettingsView from "./SettingsView";
 
 const session: Session = {
@@ -110,10 +110,55 @@ describe("动态记录设置", () => {
       />,
     );
 
-    expect(screen.getByText("还没有记录类型")).toBeTruthy();
-    expect(screen.getByText("先添加一个适合家庭的记录类型，再开始记录照护事实。")).toBeTruthy();
+    expect(screen.getByText("暂无记录类型")).toBeTruthy();
+    expect(screen.getByText("ABC123")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "新增记录类型" }));
     expect(onAddRecordType).toHaveBeenCalledOnce();
+  });
+
+  it("宝宝列表只允许删除非最后一个宝宝，并显示级联删除提示", async () => {
+    const babies: Baby[] = [
+      { id: "baby-1", name: "宝宝甲" },
+      { id: "baby-2", name: "宝宝乙" },
+    ];
+    const onDeleteBaby = vi.fn().mockResolvedValue(undefined);
+
+    const { rerender } = render(
+      <SettingsView
+        babies={[babies[0]]}
+        babyId="baby-1"
+        config={config}
+        onAddRecordType={() => undefined}
+        onConfigChange={() => undefined}
+        onDeleteBaby={onDeleteBaby}
+        onRecordTypesChange={() => undefined}
+        recordTypes={[]}
+        session={session}
+      />,
+    );
+
+    expect((screen.getByRole("button", { name: "删除宝宝甲" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    rerender(
+      <SettingsView
+        babies={babies}
+        babyId="baby-1"
+        config={config}
+        onAddRecordType={() => undefined}
+        onConfigChange={() => undefined}
+        onDeleteBaby={onDeleteBaby}
+        onRecordTypesChange={() => undefined}
+        recordTypes={[]}
+        session={session}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "删除宝宝甲" }));
+    expect(screen.getByText("删除后将同时删除“宝宝甲”的全部记录，且无法恢复。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^删除宝宝$/ }));
+
+    await waitFor(() => expect(onDeleteBaby).toHaveBeenCalledWith(babies[0]));
   });
 
   it("并发切换不同类型时按最新状态合并逆序响应", async () => {
@@ -179,7 +224,17 @@ describe("动态记录设置", () => {
       />,
     );
 
-    expect(screen.getByText("剂量 · 数值 · ml · 必填")).toBeTruthy();
+    expect(screen.getByText("剂量")).toBeTruthy();
+    expect(screen.getByText("数值")).toBeTruthy();
+    expect(screen.getByText("单位 ml")).toBeTruthy();
+    expect(screen.getByText("必填")).toBeTruthy();
+    expect(screen.getByText("数值").closest(".MuiChip-root")?.className).toContain(
+      "MuiChip-colorPrimary",
+    );
+    expect(screen.getByText("必填").closest(".MuiChip-root")?.className).toContain(
+      "MuiChip-colorError",
+    );
+    expect(screen.getByText("口服").closest("li")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "新增记录类型" }));
     expect(onAddRecordType).toHaveBeenCalledOnce();
 

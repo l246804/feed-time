@@ -19,58 +19,7 @@ afterEach(() => {
 });
 
 describe("记录类型配置页", () => {
-  it("在一个全页流程中添加字典字段并保存类型", async () => {
-    const onSaved = vi.fn();
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          recordType: {
-            id: "medicine",
-            typeKey: "medicine",
-            name: "用药",
-            icon: "favorite",
-            sortOrder: 0,
-            enabled: true,
-            fields: [],
-          },
-        }),
-      ),
-    );
-    render(<RecordTypeEditorView onBack={() => undefined} onSaved={onSaved} session={session} />);
-
-    fireEvent.change(screen.getByRole("textbox", { name: "类型名称" }), {
-      target: { value: "用药" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "添加字段" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "字段名称 1" }), {
-      target: { value: "方式" },
-    });
-    const kindControl = screen.getByRole("combobox", { name: "字段类型 1" });
-    expect(kindControl).toBeTruthy();
-    fireEvent.mouseDown(kindControl);
-    const dictionaryOption = await screen.findByText("字典");
-    fireEvent.pointerDown(dictionaryOption, { pointerType: "mouse" });
-    fireEvent.click(dictionaryOption, { detail: 1 });
-    fireEvent.change(screen.getByRole("textbox", { name: "字典选项 1" }), {
-      target: { value: "口服\n外用" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "保存类型" }));
-
-    await waitFor(() =>
-      expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: "medicine" })),
-    );
-    const request = fetchMock.mock.calls[0];
-    const body = JSON.parse((request[1] as RequestInit).body as string) as {
-      name: string;
-      fields: { kind: string; options: { label: string }[] }[];
-    };
-    expect(body).toMatchObject({
-      name: "用药",
-      fields: [{ kind: "dictionary", options: [{ label: "口服" }, { label: "外用" }] }],
-    });
-  });
-
-  it("编辑已有类型时保存名称和 Material 图标", async () => {
+  it("编辑已有类型时保存名称和图标", async () => {
     const onSaved = vi.fn();
     const recordType = {
       id: "sleep-id",
@@ -98,7 +47,7 @@ describe("记录类型配置页", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "类型名称" }), {
       target: { value: "午睡" },
     });
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Material 图标" }));
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "图标" }));
     fireEvent.click(await screen.findByText("星星"));
     fireEvent.click(screen.getByRole("button", { name: "保存记录类型" }));
 

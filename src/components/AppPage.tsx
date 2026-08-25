@@ -1,5 +1,5 @@
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import { Box, Button, Divider, Stack, Typography } from "@mui/material";
+import { AppBar, Box, Button, Divider, Toolbar, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
 export default function AppPage({
@@ -25,24 +25,31 @@ export default function AppPage({
       component="main"
       sx={{ display: "flex", flexDirection: "column", height: "100dvh", overflow: "hidden" }}
     >
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center", minHeight: 64, px: 2 }}>
-        <Box sx={{ flex: 1 }}>
-          {eyebrow && (
-            <Typography color="text.secondary" component="div" variant="overline">
-              {eyebrow}
-            </Typography>
+      <AppBar position="static">
+        <Toolbar sx={{ gap: 1 }}>
+          {onBack && (
+            <Button
+              aria-label={backLabel}
+              color="inherit"
+              onClick={onBack}
+              startIcon={<ArrowBackIcon />}
+            >
+              {backLabel}
+            </Button>
           )}
-          <Typography component="h1" variant="h6">
-            {title}
-          </Typography>
-        </Box>
-        {onBack && (
-          <Button aria-label={backLabel} onClick={onBack} startIcon={<ArrowBackIcon />}>
-            {backLabel}
-          </Button>
-        )}
-        {headerAction}
-      </Stack>
+          <Box sx={{ flex: 1 }}>
+            {eyebrow && (
+              <Typography component="div" sx={{ opacity: 0.8 }} variant="overline">
+                {eyebrow}
+              </Typography>
+            )}
+            <Typography component="h1" variant="h6">
+              {title}
+            </Typography>
+          </Box>
+          {headerAction}
+        </Toolbar>
+      </AppBar>
       <Divider />
       <Box
         aria-label={`${title}内容`}
@@ -54,7 +61,7 @@ export default function AppPage({
         <Box sx={{ maxWidth: 960, mx: "auto", width: "100%" }}>{children}</Box>
       </Box>
       {footer && (
-        <Box sx={{ borderTop: 1, borderColor: "divider", p: 2 }}>
+        <Box component="footer" sx={{ borderTop: 1, borderColor: "divider", p: 2 }}>
           <Box sx={{ maxWidth: 960, mx: "auto", width: "100%" }}>{footer}</Box>
         </Box>
       )}

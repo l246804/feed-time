@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render as testingRender, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render as testingRender,
+  screen,
+  within,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import AppThemeProvider from "../AppThemeProvider";
@@ -160,7 +166,6 @@ describe("记录编辑器", () => {
     render(
       <RecordEditor
         babyId="baby"
-        flow
         recordTypes={medicineTypes}
         onCancel={() => undefined}
         onSaved={() => undefined}
@@ -168,19 +173,16 @@ describe("记录编辑器", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-
     expect(screen.getByRole("textbox", { name: "药名" })).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "剂量（ml）" })).toBeTruthy();
+    expect(screen.getByRole("spinbutton", { name: "剂量（ml）" })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "方式" }).textContent).toContain("口服");
-    expect(screen.getByRole("textbox", { name: "备注（可选）" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "备注" })).toBeTruthy();
   });
 
   it("新建数值记录带出类型定义中的默认值", () => {
     render(
       <RecordEditor
         babyId="baby"
-        flow
         recordTypes={recordTypes}
         onCancel={() => undefined}
         onSaved={() => undefined}
@@ -188,14 +190,64 @@ describe("记录编辑器", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-
-    expect((screen.getByRole("textbox", { name: "奶量（ml）" }) as HTMLInputElement).value).toBe(
+    expect((screen.getByRole("spinbutton", { name: "奶量（ml）" }) as HTMLInputElement).value).toBe(
       "10",
     );
   });
 
-  it("编辑小数数值时保留输入中的小数点", () => {
+  it("记录字段使用单列布局并占满表单宽度", () => {
+    render(
+      <RecordEditor
+        babyId="baby"
+        recordTypes={recordTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    const field = screen.getByRole("spinbutton", { name: "奶量（ml）" });
+    const fieldLayout = field.closest(".MuiFormControl-root")?.parentElement;
+    expect(fieldLayout).toBeTruthy();
+    expect(getComputedStyle(fieldLayout as HTMLElement).display).toBe("flex");
+    expect(getComputedStyle(fieldLayout as HTMLElement).flexDirection).toBe("column");
+  });
+
+  it("日期选择器使用中文操作文本", () => {
+    render(
+      <RecordEditor
+        babyId="baby"
+        recordTypes={recordTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    const pickerButton = screen.getByRole("button", { name: /Choose date|选择日期/ });
+    fireEvent.click(pickerButton);
+    const pickerDialog = screen.getByRole("dialog");
+
+    expect(within(pickerDialog).getByRole("button", { name: "取消" })).toBeTruthy();
+    expect(within(pickerDialog).getByRole("button", { name: "确认" })).toBeTruthy();
+    expect(within(pickerDialog).queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("记录时间可以编辑到每一秒", () => {
+    render(
+      <RecordEditor
+        babyId="baby"
+        recordTypes={recordTypes}
+        onCancel={() => undefined}
+        onSaved={() => undefined}
+        session={session}
+      />,
+    );
+
+    expect(screen.getByRole("spinbutton", { name: "秒" })).toBeTruthy();
+  });
+
+  it("数字输入支持小数值", () => {
     const numberTypes: RecordTypeDefinition[] = [
       {
         ...recordTypes[0],
@@ -205,7 +257,6 @@ describe("记录编辑器", () => {
     render(
       <RecordEditor
         babyId="baby"
-        flow
         recordTypes={numberTypes}
         onCancel={() => undefined}
         onSaved={() => undefined}
@@ -213,11 +264,10 @@ describe("记录编辑器", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    const input = screen.getByRole("textbox", { name: "奶量（ml）" }) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "36." } });
+    const input = screen.getByRole("spinbutton", { name: "奶量（ml）" }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "36.5" } });
 
-    expect(input.value).toBe("36.");
+    expect(input.value).toBe("36.5");
   });
 
   it("保存前拒绝不符合步进的数值", () => {
@@ -230,7 +280,6 @@ describe("记录编辑器", () => {
     render(
       <RecordEditor
         babyId="baby"
-        flow
         recordTypes={numberTypes}
         onCancel={() => undefined}
         onSaved={() => undefined}
@@ -238,20 +287,21 @@ describe("记录编辑器", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "奶量（ml）" }), {
+    fireEvent.change(screen.getByRole("spinbutton", { name: "奶量（ml）" }), {
       target: { value: "36.05" },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(screen.getByRole("alert").textContent).toContain("按 0.1 ml 步进填写");
+    expect(screen.getByText("奶量必须按 0.1 ml 步进填写")).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", { name: "奶量（ml）" }).getAttribute("aria-invalid"),
+    ).toBe("true");
   });
 
   it("切换类型时使用对应字典默认项", () => {
     render(
       <RecordEditor
         babyId="baby"
-        flow
         recordTypes={recordTypes}
         onCancel={() => undefined}
         onSaved={() => undefined}
@@ -259,8 +309,8 @@ describe("记录编辑器", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "尿布" }));
-    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "记录类型" }));
+    fireEvent.click(screen.getByRole("option", { name: "尿布" }));
 
     expect(screen.getByRole("combobox", { name: "小便量" }).textContent).toContain("中");
   });
@@ -300,7 +350,6 @@ describe("记录编辑器", () => {
     render(
       <RecordEditor
         babyId="baby"
-        flow
         recordTypes={optionalDictionaryTypes}
         onCancel={() => undefined}
         onSaved={() => undefined}
@@ -308,51 +357,64 @@ describe("记录编辑器", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-
-    expect(screen.getByRole("combobox", { name: "方式" }).textContent).toContain("选择方式");
+    expect(screen.getByRole("combobox", { name: "方式" }).textContent).toContain("不选择");
     expect(screen.getByRole("combobox", { name: "方式" }).textContent).not.toContain("口服");
   });
 
-  it("把分步流程同步到浏览器 history", async () => {
-    window.history.replaceState({ recordFlow: true }, "", "/?view=new-record");
+  it("必填字典默认选择第一个可用选项", () => {
+    const requiredDictionaryTypes: RecordTypeDefinition[] = [
+      {
+        id: "medicine",
+        typeKey: "medicine",
+        name: "用药",
+        icon: "medication",
+        sortOrder: 0,
+        enabled: true,
+        fields: [
+          {
+            id: "method",
+            fieldKey: "method",
+            name: "方式",
+            kind: "dictionary",
+            required: true,
+            sortOrder: 0,
+            enabled: true,
+            options: [
+              {
+                id: "oral",
+                optionKey: "oral",
+                label: "口服",
+                sortOrder: 0,
+                enabled: true,
+                isDefault: false,
+              },
+              {
+                id: "external",
+                optionKey: "external",
+                label: "外用",
+                sortOrder: 1,
+                enabled: true,
+                isDefault: false,
+              },
+            ],
+          },
+        ],
+      },
+    ];
     render(
       <RecordEditor
         babyId="baby"
-        flow
-        recordTypes={recordTypes}
+        recordTypes={requiredDictionaryTypes}
         onCancel={() => undefined}
         onSaved={() => undefined}
         session={session}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    expect(window.location.search).toContain("step=details");
-    expect(screen.getByRole("heading", { name: "填写奶粉详情" })).toBeTruthy();
-
-    window.history.replaceState({ recordFlow: true }, "", "/?view=new-record");
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    expect(await screen.findByRole("heading", { name: "选择记录类型" })).toBeTruthy();
-  });
-
-  it("直接打开填写步骤时，上一步会同步清理地址栏", () => {
-    window.history.replaceState({}, "", "/?view=new-record&step=details");
-    render(
-      <RecordEditor
-        babyId="baby"
-        flow
-        recordTypes={recordTypes}
-        onCancel={() => undefined}
-        onSaved={() => undefined}
-        session={session}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "上一步" }));
-
-    expect(screen.getByRole("heading", { name: "选择记录类型" })).toBeTruthy();
-    expect(window.location.search).not.toContain("step=details");
+    const select = screen.getByRole("combobox", { name: "方式" });
+    expect(select.textContent).toContain("口服");
+    fireEvent.mouseDown(select);
+    expect(screen.queryByRole("option", { name: "不选择" })).toBeNull();
   });
 
   it("历史记录编辑使用自身快照，不受当前类型停用状态影响", () => {
@@ -390,9 +452,9 @@ describe("记录编辑器", () => {
       />,
     );
 
-    expect((screen.getByRole("textbox", { name: "奶量（ml）" }) as HTMLInputElement).disabled).toBe(
-      false,
-    );
+    expect(
+      (screen.getByRole("spinbutton", { name: "奶量（ml）" }) as HTMLInputElement).disabled,
+    ).toBe(false);
     expect(screen.queryByText("字段已停用，只保留历史值")).toBeNull();
   });
 
@@ -436,8 +498,6 @@ describe("记录编辑器", () => {
       />,
     );
 
-    expect(screen.getByRole("spinbutton", { name: "Minutes" }).getAttribute("aria-valuenow")).toBe(
-      "55",
-    );
+    expect(screen.getByRole("spinbutton", { name: "分" }).getAttribute("aria-valuenow")).toBe("55");
   });
 });

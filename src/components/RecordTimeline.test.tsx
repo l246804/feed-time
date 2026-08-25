@@ -117,8 +117,9 @@ describe("记录时间线", () => {
       />,
     );
 
-    expect(screen.getByText("备注：睡前奶")).toBeTruthy();
-    expect(screen.queryByText("备注：无")).toBeNull();
+    expect(screen.getByText("备注 睡前奶")).toBeTruthy();
+    expect(screen.queryByText("备注 无")).toBeNull();
+    expect(screen.queryByText(/同一时段 ·/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /睡前奶/ }));
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "with-note" }));
   });
@@ -142,6 +143,29 @@ describe("记录时间线", () => {
     );
 
     expect(screen.getByText("用药")).toBeTruthy();
-    expect(screen.getByText("剂量 2.5 ml · 方式 口服")).toBeTruthy();
+    expect(screen.getByText("剂量 2.5 ml").closest(".MuiChip-root")?.className).toContain(
+      "MuiChip-colorPrimary",
+    );
+    expect(screen.getByText("方式 口服")).toBeTruthy();
+  });
+
+  it("作废记录隐藏状态标签并使用禁用色区分", () => {
+    render(
+      <RecordTimeline
+        config={config}
+        onSelect={() => undefined}
+        records={[
+          {
+            ...record("voided", { dose: 30 }, "2026-08-21T08:00:00.000Z"),
+            status: "voided",
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.queryByText("作废")).toBeNull();
+    expect(screen.getByTestId("MedicationIcon").getAttribute("class")).toContain(
+      "MuiSvgIcon-colorDisabled",
+    );
   });
 });

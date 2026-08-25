@@ -20,4 +20,16 @@ describe("MUI 全页布局", () => {
     expect(document.querySelectorAll("[data-page-scroll]")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "保存" })).toBeTruthy();
   });
+
+  it("返回按钮位于标题左侧", () => {
+    const onBack = () => undefined;
+    render(
+      <AppPage onBack={onBack} title="详情">
+        <div>内容</div>
+      </AppPage>,
+    );
+
+    const returnButton = screen.getByRole("button", { name: "返回" });
+    expect(returnButton.parentElement?.firstElementChild).toBe(returnButton);
+  });
 });

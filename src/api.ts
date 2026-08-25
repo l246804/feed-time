@@ -109,6 +109,10 @@ export async function createBaby(householdId: string, name: string): Promise<Bab
   return data.baby;
 }
 
+export async function deleteBaby(householdId: string, babyId: string): Promise<void> {
+  await request(`/api/babies/${babyId}${query({ householdId })}`, { method: "DELETE" });
+}
+
 export async function fetchConfig(householdId: string): Promise<HouseholdConfig> {
   const data = await getJson<{ config: HouseholdConfig }>(`/api/config${query({ householdId })}`);
   return data.config;

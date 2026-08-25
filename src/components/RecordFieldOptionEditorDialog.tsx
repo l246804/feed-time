@@ -1,6 +1,4 @@
-import CheckIcon from "@mui/icons-material/Check";
 import {
-  Alert,
   Button,
   Checkbox,
   Dialog,
@@ -13,6 +11,7 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import type { RecordFieldOption } from "../types/app";
+import { useAppFeedback } from "./AppFeedback";
 
 export default function RecordFieldOptionEditorDialog({
   open,
@@ -25,10 +24,12 @@ export default function RecordFieldOptionEditorDialog({
   onClose: () => void;
   onSubmit: (input: { optionKey?: string; label: string; isDefault: boolean }) => Promise<void>;
 }) {
+  const { showSnackbar } = useAppFeedback();
   const [optionKey, setOptionKey] = useState(option?.optionKey ?? "");
   const [label, setLabel] = useState(option?.label ?? "");
   const [isDefault, setIsDefault] = useState(option?.isDefault ?? false);
   const [error, setError] = useState("");
+  const [labelError, setLabelError] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -37,15 +38,18 @@ export default function RecordFieldOptionEditorDialog({
     setLabel(option?.label ?? "");
     setIsDefault(option?.isDefault ?? false);
     setError("");
+    setLabelError(false);
   }, [open, option]);
 
   async function save(): Promise<void> {
     if (!label.trim()) {
       setError("请填写选项名称");
+      setLabelError(true);
       return;
     }
     setSaving(true);
     setError("");
+    setLabelError(false);
     try {
       await onSubmit({
         ...(optionKey.trim() ? { optionKey: optionKey.trim() } : {}),
@@ -53,7 +57,7 @@ export default function RecordFieldOptionEditorDialog({
         isDefault,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "选项保存失败，请稍后重试");
+      showSnackbar(cause instanceof Error ? cause.message : "选项保存失败，请稍后重试", "error");
     } finally {
       setSaving(false);
     }
@@ -65,16 +69,22 @@ export default function RecordFieldOptionEditorDialog({
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <TextField
+            error={labelError}
             fullWidth
+            helperText={labelError ? error : undefined}
             label="选项名称"
-            onChange={(event) => setLabel(event.target.value)}
+            onChange={(event) => {
+              setLabel(event.target.value);
+              setError("");
+              setLabelError(false);
+            }}
             required
             value={label}
           />
           <TextField
             fullWidth
             helperText="留空时由系统生成"
-            label="选项标识（可选）"
+            label="选项标识"
             onChange={(event) => setOptionKey(event.target.value)}
             value={optionKey}
           />
@@ -87,19 +97,13 @@ export default function RecordFieldOptionEditorDialog({
             }
             label="设为默认选项"
           />
-          {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button disabled={saving} onClick={onClose}>
           取消
         </Button>
-        <Button
-          disabled={saving}
-          onClick={() => void save()}
-          startIcon={<CheckIcon />}
-          variant="contained"
-        >
+        <Button disabled={saving} onClick={() => void save()} variant="contained">
           {saving ? "保存中…" : "保存选项"}
         </Button>
       </DialogActions>

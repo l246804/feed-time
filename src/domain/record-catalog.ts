@@ -30,12 +30,3 @@ export function recordFieldEntries(
     return [{ key: field.fieldKey, label: field.name, value: formatFieldValue(field, value) }];
   });
 }
-
-export function recordSummary(
-  record: Pick<RecordItem, "fieldValues" | "recordTypeSnapshot">,
-): string {
-  const entries = recordFieldEntries(record);
-  return entries.length > 0
-    ? entries.map((entry) => `${entry.label} ${entry.value}`).join(" · ")
-    : "仅填写备注";
-}

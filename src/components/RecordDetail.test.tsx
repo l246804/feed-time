@@ -52,19 +52,111 @@ describe("记录详情", () => {
           versions: [
             {
               snapshot: {
-                id: "revision-2",
+                id: "revision-1",
                 recordId: "record",
-                version: 2,
+                version: 1,
                 type: "medicine",
-                recordTime: currentRecord.recordTime,
-                remark: currentRecord.remark,
-                fieldValues: currentRecord.fieldValues,
+                recordTime: "2026-08-21T07:55:00.000Z",
+                remark: "旧备注",
+                fieldValues: { formulaMl: 25 },
                 recordTypeSnapshot: currentRecord.recordTypeSnapshot,
               },
               changedBy: "caregiver",
               changedByNickname: "妈妈",
-              changedAt: currentRecord.updatedAt,
+              changedAt: "2026-08-21T07:55:00.000Z",
             },
+          ],
+        }),
+      ),
+    );
+
+    render(
+      <RecordDetail
+        onBack={vi.fn()}
+        onEdit={vi.fn()}
+        onUpdated={vi.fn()}
+        record={currentRecord}
+        session={session}
+      />,
+    );
+
+    expect(screen.getByText("当前备注")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("button", { name: /版本 v1/ })).toBeTruthy());
+    expect(screen.getByText("版本 v1").className).toContain("MuiTypography-body2");
+    expect(screen.getByRole("button", { name: /版本 v1.*备注 旧备注/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /版本 v1/ }));
+    expect(screen.getByText("旧备注")).toBeTruthy();
+  });
+
+  it("作废记录使用中性的恢复操作并在摘要卡片置灰", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ versions: [] })));
+
+    render(
+      <RecordDetail
+        onBack={vi.fn()}
+        onEdit={vi.fn()}
+        onUpdated={vi.fn()}
+        record={{ ...currentRecord, status: "voided" }}
+        session={session}
+      />,
+    );
+
+    const button = await screen.findByRole("button", { name: "恢复" });
+    expect(button.className).toContain("MuiButton-colorInherit");
+    expect(screen.queryByRole("button", { name: "取消作废" })).toBeNull();
+    expect(screen.queryByText("作废")).toBeNull();
+    expect(
+      getComputedStyle(screen.getByText("用药").closest(".MuiCard-root") as Element).opacity,
+    ).toBe("0.6");
+    expect(screen.getByTestId("MedicationIcon").getAttribute("class")).toContain(
+      "MuiSvgIcon-colorDisabled",
+    );
+  });
+
+  it("将返回操作放在底部而不是顶栏", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ versions: [] })));
+    const onBack = vi.fn();
+
+    render(
+      <RecordDetail
+        onBack={onBack}
+        onEdit={vi.fn()}
+        onUpdated={vi.fn()}
+        record={currentRecord}
+        session={session}
+      />,
+    );
+
+    const returnButton = await screen.findByRole("button", { name: "返回" });
+    expect(returnButton.closest("header")).toBeNull();
+    expect(returnButton.closest("footer")).toBeTruthy();
+    fireEvent.click(returnButton);
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it("未修改的记录不显示历史版本，并在详情卡片标记当前版本", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ versions: [] })));
+
+    render(
+      <RecordDetail
+        onBack={vi.fn()}
+        onEdit={vi.fn()}
+        onUpdated={vi.fn()}
+        record={{ ...currentRecord, currentVersion: 1 }}
+        session={session}
+      />,
+    );
+
+    expect((await screen.findAllByText("当前版本 v1")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("最新版本 v1")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "历史版本" })).toBeNull();
+  });
+
+  it("查看历史版本后可以从详情卡片返回当前版本", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          versions: [
             {
               snapshot: {
                 id: "revision-1",
@@ -95,10 +187,9 @@ describe("记录详情", () => {
       />,
     );
 
-    expect(screen.getByText("当前备注")).toBeTruthy();
-    await waitFor(() => expect(screen.getByRole("button", { name: /v1/ })).toBeTruthy());
-    expect(screen.getByRole("button", { name: /v1.*备注：旧备注/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /v1/ }));
-    expect(screen.getByText("旧备注")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /版本 v1/ }));
+    expect(screen.getByText("历史版本 v1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "返回当前版本" }));
+    expect(screen.getAllByText("当前版本 v2").length).toBeGreaterThan(0);
   });
 });

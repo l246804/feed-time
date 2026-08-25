@@ -1,31 +1,45 @@
 import { CssBaseline } from "@mui/material";
+import { zhCN as materialZhCN } from "@mui/material/locale";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
+import { zhCN as pickersZhCN } from "@mui/x-date-pickers/locales";
+import "dayjs/locale/zh-cn";
 import type { ReactNode } from "react";
+import { AppFeedbackProvider } from "./components/AppFeedback";
 
-const appTheme = createTheme({
-  cssVariables: true,
-  colorSchemes: {
-    light: {
-      palette: {
-        primary: { main: "#9a3412" },
-        secondary: { main: "#0f766e" },
-      },
+const appTheme = createTheme(
+  {
+    cssVariables: { colorSchemeSelector: "data-mui-color-scheme" },
+    colorSchemes: {
+      light: true,
+      dark: true,
     },
-    dark: {
-      palette: {
-        primary: { main: "#fb923c" },
-        secondary: { main: "#5eead4" },
+    components: {
+      MuiFormControl: {
+        defaultProps: {
+          variant: "outlined",
+        },
+      },
+      MuiInputLabel: {
+        defaultProps: {
+          shrink: true,
+        },
+      },
+      MuiSelect: {
+        defaultProps: {
+          displayEmpty: true,
+        },
+      },
+      MuiTextField: {
+        defaultProps: {
+          variant: "outlined",
+        },
       },
     },
   },
-  shape: { borderRadius: 12 },
-  typography: {
-    fontFamily:
-      'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-  },
-});
+  materialZhCN,
+);
 
 export default function AppThemeProvider({ children }: { children: ReactNode }) {
   return (
@@ -36,7 +50,15 @@ export default function AppThemeProvider({ children }: { children: ReactNode }) 
       theme={appTheme}
     >
       <CssBaseline />
-      <LocalizationProvider dateAdapter={AdapterDayjs}>{children}</LocalizationProvider>
+      <AppFeedbackProvider>
+        <LocalizationProvider
+          adapterLocale="zh-cn"
+          dateAdapter={AdapterDayjs}
+          localeText={pickersZhCN.components.MuiLocalizationProvider.defaultProps.localeText}
+        >
+          {children}
+        </LocalizationProvider>
+      </AppFeedbackProvider>
     </ThemeProvider>
   );
 }

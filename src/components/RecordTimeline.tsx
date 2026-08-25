@@ -1,19 +1,20 @@
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import EventNoteIcon from "@mui/icons-material/EventNote";
-import PersonIcon from "@mui/icons-material/Person";
 import {
-  Box,
-  ButtonBase,
   Card,
-  Chip,
+  CardContent,
+  CardHeader,
   List,
   ListItem,
   ListItemAvatar,
+  ListItemButton,
   ListItemText,
+  ListSubheader,
   Stack,
   Typography,
 } from "@mui/material";
-import { recordDefinitionForRecord, recordSummary } from "../domain/record-catalog";
+import { Fragment } from "react";
+import { recordDefinitionForRecord } from "../domain/record-catalog";
 import {
   formatDay,
   formatTime,
@@ -22,9 +23,8 @@ import {
   relativeDayLabel,
 } from "../domain/timeline";
 import RecordTypeIcon from "./RecordTypeIcon";
+import RecordSummaryChips from "./RecordSummaryChips";
 import type { HouseholdConfig, RecordItem } from "../types/app";
-
-export { recordSummary } from "../domain/record-catalog";
 
 export default function RecordTimeline({
   records,
@@ -38,12 +38,11 @@ export default function RecordTimeline({
   const days = groupRecordsByDay(records, config.groupWindowMinutes);
   if (days.length === 0) {
     return (
-      <Card sx={{ p: 5, textAlign: "center" }}>
-        <EventNoteIcon color="disabled" sx={{ fontSize: 48 }} />
-        <Typography sx={{ mt: 1 }} variant="h6">
-          还没有记录
-        </Typography>
-        <Typography color="text.secondary">新增一条记录后，会按发生日期显示在这里。</Typography>
+      <Card>
+        <CardContent sx={{ textAlign: "center" }}>
+          <EventNoteIcon color="disabled" sx={{ fontSize: 48 }} />
+          <Typography variant="h6">还没有记录</Typography>
+        </CardContent>
       </Card>
     );
   }
@@ -52,100 +51,87 @@ export default function RecordTimeline({
     <Stack aria-label="记录时间线" spacing={3}>
       {days.map((day) => (
         <Card component="section" key={day.day}>
-          <Stack
-            direction="row"
-            sx={{ alignItems: "center", justifyContent: "space-between", p: 2 }}
-          >
-            <Box>
+          <CardHeader
+            action={
+              <Typography color="text.secondary" variant="body2">
+                {day.groups.reduce((total, group) => total + group.records.length, 0)} 条
+              </Typography>
+            }
+            subheader={relativeDayLabel(day.day) ?? undefined}
+            title={
               <Typography component="h2" id={`day-${day.day}`} variant="h6">
                 {formatDay(day.day)}
               </Typography>
-              {relativeDayLabel(day.day) && (
-                <Chip label={relativeDayLabel(day.day)} size="small" sx={{ mt: 0.5 }} />
-              )}
-            </Box>
-            <Typography color="text.secondary" variant="body2">
-              {day.groups.reduce((total, group) => total + group.records.length, 0)} 条
-            </Typography>
-          </Stack>
+            }
+          />
           <List disablePadding>
             {day.groups.map((group) => (
-              <Box key={group.startAt}>
+              <Fragment key={group.startAt}>
                 {group.records.length > 1 && (
-                  <Typography color="text.secondary" sx={{ px: 2, py: 1 }} variant="caption">
-                    同一时段 · {group.records.length} 条
-                  </Typography>
+                  <ListSubheader disableSticky>同一时段（{group.records.length} 条）</ListSubheader>
                 )}
                 {group.records.map((record) => {
                   const definition = recordDefinitionForRecord(record);
                   return (
-                    <ListItem disablePadding key={record.id}>
-                      <ButtonBase
-                        aria-label={`${definition.name} ${formatTime(recordTimeOf(record))}${record.remark ? ` · ${record.remark}` : ""}`}
+                    <ListItem disablePadding divider key={record.id}>
+                      <ListItemButton
+                        aria-label={`${definition.name} ${formatTime(recordTimeOf(record))}${record.remark ? ` ${record.remark}` : ""}`}
                         onClick={() => onSelect(record)}
-                        sx={{
-                          alignItems: "center",
-                          borderTop: 1,
-                          borderColor: "divider",
-                          display: "flex",
-                          justifyContent: "flex-start",
-                          opacity: record.status === "voided" ? 0.62 : 1,
-                          p: 2,
-                          textAlign: "left",
-                          width: "100%",
-                        }}
+                        sx={record.status === "voided" ? { opacity: 0.6 } : undefined}
                       >
-                        <ListItemAvatar sx={{ minWidth: 48 }}>
-                          <RecordTypeIcon color="primary" icon={definition.icon} />
+                        <ListItemAvatar>
+                          <RecordTypeIcon
+                            color={record.status === "voided" ? "disabled" : "primary"}
+                            icon={definition.icon}
+                          />
                         </ListItemAvatar>
                         <ListItemText
                           disableTypography
                           primary={
-                            <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                              <Typography variant="subtitle1">{definition.name}</Typography>
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              sx={{
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                minWidth: 0,
+                              }}
+                            >
+                              <Typography
+                                sx={{
+                                  minWidth: 0,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                                variant="subtitle1"
+                              >
+                                {definition.name}
+                              </Typography>
                               <Typography
                                 color="text.secondary"
                                 component="time"
                                 dateTime={recordTimeOf(record)}
+                                sx={{ flexShrink: 0 }}
                                 variant="body2"
                               >
                                 {formatTime(recordTimeOf(record))}
                               </Typography>
-                              {record.status === "voided" && (
-                                <Chip color="warning" label="作废" size="small" />
-                              )}
                             </Stack>
                           }
                           secondary={
-                            <Box
-                              component="span"
-                              sx={{ display: "flex", flexDirection: "column", mt: 0.5, gap: 0.5 }}
-                            >
-                              <Typography component="span" variant="body2">
-                                {recordSummary(record)}
-                              </Typography>
-                              {record.remark && (
-                                <Typography component="span" variant="body2">
-                                  备注：{record.remark}
-                                </Typography>
-                              )}
-                              <Box
-                                color="text.secondary"
-                                component="span"
-                                sx={{ display: "flex", gap: 0.5, typography: "caption" }}
-                              >
-                                <PersonIcon fontSize="inherit" />{" "}
-                                {record.caregiverNickname ?? "未知照护者"}
-                              </Box>
-                            </Box>
+                            <RecordSummaryChips
+                              caregiverName={record.caregiverNickname ?? "未知照护者"}
+                              record={record}
+                            />
                           }
                         />
                         <ChevronRightIcon color="action" />
-                      </ButtonBase>
+                      </ListItemButton>
                     </ListItem>
                   );
                 })}
-              </Box>
+              </Fragment>
             ))}
           </List>
         </Card>

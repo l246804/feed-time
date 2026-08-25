@@ -24,7 +24,6 @@ import {
   FormControl,
   Checkbox,
   IconButton,
-  InputLabel,
   List,
   ListItemButton,
   ListItemIcon,
@@ -47,6 +46,7 @@ import {
   clearSession,
   createBaby,
   createHousehold,
+  deleteBaby,
   fetchBabies,
   fetchConfig,
   fetchRecordTypes,
@@ -58,11 +58,13 @@ import {
   saveSession,
 } from "./api";
 import AppThemeProvider from "./AppThemeProvider";
+import { useAppFeedback } from "./components/AppFeedback";
 import AppPage from "./components/AppPage";
 import RecordDetail from "./components/RecordDetail";
 import RecordEditor from "./components/RecordEditor";
 import RecordFlowView from "./components/RecordFlowView";
 import RecordTimeline from "./components/RecordTimeline";
+import RecordTypeCreateDialog from "./components/RecordTypeCreateDialog";
 import RecordTypeEditorView from "./components/RecordTypeEditorView";
 import SettingsView from "./components/SettingsView";
 import type {
@@ -74,15 +76,20 @@ import type {
   Session,
 } from "./types/app";
 
-type AppView = "timeline" | "settings";
-const RECORD_FLOW_QUERY = "new-record";
-const RECORD_TYPE_EDITOR_QUERY = "new-record-type";
+type AppView = "timeline" | "add" | "settings";
+
+function appViewTitle(view: AppView): string {
+  if (view === "add") return "新增记录";
+  if (view === "settings") return "记录配置";
+  return "记录时间线";
+}
 
 function mainViewFromLocation(): AppView {
   if (typeof window === "undefined") return "timeline";
-  return new URL(window.location.href).searchParams.get("view") === "settings"
-    ? "settings"
-    : "timeline";
+  const view = new URL(window.location.href).searchParams.get("view");
+  if (view === "settings") return "settings";
+  if (view === "add") return "add";
+  return "timeline";
 }
 
 function mainViewUrl(view: AppView): string {
@@ -111,19 +118,10 @@ function recordRouteUrl(recordId: string, page: "detail" | "edit"): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-function isRecordFlowLocation(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    new URL(window.location.href).searchParams.get("view") === RECORD_FLOW_QUERY
-  );
-}
-
 function isRecordTypeEditorLocation(): boolean {
   return (
     typeof window !== "undefined" &&
-    [RECORD_TYPE_EDITOR_QUERY, "edit-record-type"].includes(
-      new URL(window.location.href).searchParams.get("view") ?? "",
-    )
+    new URL(window.location.href).searchParams.get("view") === "edit-record-type"
   );
 }
 
@@ -135,28 +133,15 @@ function recordTypeEditorIdFromLocation(): string | null {
     : null;
 }
 
-function recordTypeEditorUrl(open: boolean, recordTypeId?: string): string {
+function recordTypeEditorUrl(recordTypeId?: string): string {
   const url = new URL(window.location.href);
   url.searchParams.delete("recordId");
   url.searchParams.delete("step");
   url.searchParams.delete("recordTypeId");
-  if (open) {
-    url.searchParams.set("view", recordTypeId ? "edit-record-type" : RECORD_TYPE_EDITOR_QUERY);
-    if (recordTypeId) url.searchParams.set("recordTypeId", recordTypeId);
+  if (recordTypeId) {
+    url.searchParams.set("view", "edit-record-type");
+    url.searchParams.set("recordTypeId", recordTypeId);
   } else url.searchParams.set("view", "settings");
-  return `${url.pathname}${url.search}${url.hash}`;
-}
-
-function recordFlowUrl(open: boolean): string {
-  const url = new URL(window.location.href);
-  if (open) {
-    url.searchParams.set("view", RECORD_FLOW_QUERY);
-    url.searchParams.delete("step");
-    url.searchParams.delete("recordId");
-  } else {
-    url.searchParams.delete("view");
-    url.searchParams.delete("step");
-  }
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -211,16 +196,29 @@ function onboardingSession(
 }
 
 function OnboardingView({ onComplete }: { onComplete: (session: Session) => void }) {
+  const { showSnackbar } = useAppFeedback();
   const [mode, setMode] = useState<"create" | "join">("create");
   const [householdName, setHouseholdName] = useState("");
   const [nickname, setNickname] = useState("");
   const [inviteCode, setInviteCode] = useState("");
-  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{
+    householdName?: boolean;
+    inviteCode?: boolean;
+    nickname?: boolean;
+  }>({});
   const [saving, setSaving] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    const nextFieldErrors = {
+      ...(mode === "create" && !householdName.trim() ? { householdName: true } : {}),
+      ...(mode === "join" && !inviteCode.trim() ? { inviteCode: true } : {}),
+      ...(!nickname.trim() ? { nickname: true } : {}),
+    };
+    setFieldErrors(nextFieldErrors);
+    if (Object.keys(nextFieldErrors).length > 0) {
+      return;
+    }
     setSaving(true);
-    setError("");
     try {
       if (mode === "create") {
         const result = await createHousehold(householdName.trim(), nickname.trim());
@@ -231,7 +229,7 @@ function OnboardingView({ onComplete }: { onComplete: (session: Session) => void
         onComplete(onboardingSession(result, code));
       }
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "操作失败，请稍后重试");
+      showSnackbar(cause instanceof ApiError ? cause.message : "操作失败，请稍后重试", "error");
     } finally {
       setSaving(false);
     }
@@ -253,14 +251,20 @@ function OnboardingView({ onComplete }: { onComplete: (session: Session) => void
           <Stack direction="row" sx={{ width: "100%" }}>
             <Button
               fullWidth
-              onClick={() => setMode("create")}
+              onClick={() => {
+                setMode("create");
+                setFieldErrors({});
+              }}
               variant={mode === "create" ? "contained" : "outlined"}
             >
               创建家庭
             </Button>
             <Button
               fullWidth
-              onClick={() => setMode("join")}
+              onClick={() => {
+                setMode("join");
+                setFieldErrors({});
+              }}
               variant={mode === "join" ? "contained" : "outlined"}
             >
               加入家庭
@@ -268,40 +272,51 @@ function OnboardingView({ onComplete }: { onComplete: (session: Session) => void
           </Stack>
           <Stack
             component="form"
+            noValidate
             onSubmit={(event) => void submit(event)}
             spacing={2}
             sx={{ width: "100%" }}
           >
             {mode === "create" ? (
               <TextField
+                error={fieldErrors.householdName === true}
                 fullWidth
+                helperText={fieldErrors.householdName ? "请填写家庭名称" : undefined}
                 label="家庭名称"
                 required
                 value={householdName}
-                onChange={(event) => setHouseholdName(event.target.value)}
+                onChange={(event) => {
+                  setHouseholdName(event.target.value);
+                  setFieldErrors((current) => ({ ...current, householdName: false }));
+                }}
               />
             ) : (
               <TextField
+                error={fieldErrors.inviteCode === true}
                 fullWidth
+                helperText={fieldErrors.inviteCode ? "请填写邀请码" : undefined}
                 slotProps={{ htmlInput: { maxLength: 6 } }}
                 label="邀请码"
                 required
                 value={inviteCode}
-                onChange={(event) => setInviteCode(event.target.value.toUpperCase())}
+                onChange={(event) => {
+                  setInviteCode(event.target.value.toUpperCase());
+                  setFieldErrors((current) => ({ ...current, inviteCode: false }));
+                }}
               />
             )}
             <TextField
+              error={fieldErrors.nickname === true}
               fullWidth
+              helperText={fieldErrors.nickname ? "请填写你的昵称" : undefined}
               label="你的昵称"
               required
               value={nickname}
-              onChange={(event) => setNickname(event.target.value)}
+              onChange={(event) => {
+                setNickname(event.target.value);
+                setFieldErrors((current) => ({ ...current, nickname: false }));
+              }}
             />
-            {error && (
-              <Typography color="error" role="alert">
-                {error}
-              </Typography>
-            )}
             <Button
               disabled={saving}
               startIcon={mode === "create" ? <AddIcon /> : <LoginIcon />}
@@ -326,17 +341,22 @@ function BabySetupView({
   onCreated: (baby: Baby) => void;
   onSignOut: () => void;
 }) {
+  const { showSnackbar } = useAppFeedback();
   const [name, setName] = useState("");
-  const [error, setError] = useState("");
+  const [nameError, setNameError] = useState(false);
   const [saving, setSaving] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!name.trim()) {
+      setNameError(true);
+      return;
+    }
+    setNameError(false);
     setSaving(true);
-    setError("");
     try {
       onCreated(await createBaby(session.householdId, name.trim()));
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "宝宝创建失败，请稍后重试");
+      showSnackbar(cause instanceof ApiError ? cause.message : "宝宝创建失败，请稍后重试", "error");
     } finally {
       setSaving(false);
     }
@@ -344,7 +364,7 @@ function BabySetupView({
   return (
     <Container maxWidth="sm" sx={{ py: 6 }}>
       <Paper component="section" sx={{ p: 4 }}>
-        <Stack component="form" onSubmit={(event) => void submit(event)} spacing={2}>
+        <Stack component="form" noValidate onSubmit={(event) => void submit(event)} spacing={2}>
           <Typography color="text.secondary" variant="overline">
             {session.householdName}
           </Typography>
@@ -354,17 +374,17 @@ function BabySetupView({
           <Typography color="text.secondary">记录会按宝宝分别保存，后续可以在顶部切换。</Typography>
           <TextField
             autoFocus
+            error={nameError}
             fullWidth
+            helperText={nameError ? "请填写宝宝名称" : undefined}
             label="宝宝名称"
             required
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              setNameError(false);
+            }}
           />
-          {error && (
-            <Typography color="error" role="alert">
-              {error}
-            </Typography>
-          )}
           <Button disabled={saving} startIcon={<AddIcon />} type="submit" variant="contained">
             {saving ? "保存中…" : "添加宝宝"}
           </Button>
@@ -386,23 +406,28 @@ function AddBabyDialog({
   onCreated: (baby: Baby) => void;
   session: Session;
 }) {
+  const { showSnackbar } = useAppFeedback();
   const [name, setName] = useState("");
-  const [error, setError] = useState("");
+  const [nameError, setNameError] = useState(false);
   const [saving, setSaving] = useState(false);
   function close(): void {
     setName("");
-    setError("");
+    setNameError(false);
     onOpenChange(false);
   }
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!name.trim()) {
+      setNameError(true);
+      return;
+    }
+    setNameError(false);
     setSaving(true);
-    setError("");
     try {
       onCreated(await createBaby(session.householdId, name.trim()));
       close();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "宝宝创建失败，请稍后重试");
+      showSnackbar(cause instanceof ApiError ? cause.message : "宝宝创建失败，请稍后重试", "error");
     } finally {
       setSaving(false);
     }
@@ -410,29 +435,29 @@ function AddBabyDialog({
   return (
     <Dialog fullWidth maxWidth="xs" onClose={close} open={open}>
       <DialogTitle>添加宝宝</DialogTitle>
-      <Box component="form" onSubmit={(event) => void submit(event)}>
+      <Box component="form" noValidate onSubmit={(event) => void submit(event)}>
         <DialogContent>
           <Stack spacing={2}>
             <Typography color="text.secondary">添加后可以在顶部切换不同宝宝的记录。</Typography>
             <TextField
               autoFocus
+              error={nameError}
               fullWidth
+              helperText={nameError ? "请填写宝宝名称" : undefined}
               label="宝宝名称"
               required
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNameError(false);
+              }}
             />
-            {error && (
-              <Typography color="error" role="alert">
-                {error}
-              </Typography>
-            )}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={close}>取消</Button>
           <Button disabled={saving} type="submit" variant="contained">
-            {saving ? "保存中…" : "添加"}
+            {saving ? "保存中…" : "添加宝宝"}
           </Button>
         </DialogActions>
       </Box>
@@ -450,14 +475,26 @@ function BabySwitcher({
   onChange: (id: string) => void;
 }) {
   return (
-    <FormControl size="small" sx={{ minWidth: 120 }}>
-      <InputLabel id="baby-switcher-label">选择宝宝</InputLabel>
+    <FormControl
+      size="small"
+      sx={{
+        color: "inherit",
+        maxWidth: { sm: 240, xs: "40vw" },
+        minWidth: 0,
+        width: "max-content",
+      }}
+    >
       <Select
         aria-label="选择宝宝"
-        label="选择宝宝"
-        labelId="baby-switcher-label"
+        autoWidth
+        displayEmpty
         value={babyId ?? ""}
         onChange={(event) => onChange(event.target.value)}
+        sx={{
+          "& .MuiOutlinedInput-notchedOutline": { borderColor: "currentColor" },
+          "& .MuiSvgIcon-root": { color: "inherit" },
+          color: "inherit",
+        }}
       >
         {babies.map((baby) => (
           <MenuItem key={baby.id} value={baby.id}>
@@ -470,6 +507,7 @@ function BabySwitcher({
 }
 
 function AppTopBar({
+  title,
   session,
   babies,
   babyId,
@@ -477,6 +515,7 @@ function AppTopBar({
   onAddBaby,
   onSignOut,
 }: {
+  title: string;
   session: Session | null;
   babies: Baby[];
   babyId: string | null;
@@ -485,27 +524,16 @@ function AppTopBar({
   onSignOut: () => void;
 }) {
   return (
-    <AppBar color="default" elevation={0} position="static">
+    <AppBar position="static">
       <Toolbar sx={{ gap: 1 }}>
-        <Typography
-          aria-label="喂养时光首页"
-          component="a"
-          href="/"
-          sx={{ color: "inherit", flex: 1, fontWeight: 700, textDecoration: "none" }}
-        >
-          喂养时光
+        <Typography component="h1" sx={{ color: "inherit", flex: 1 }} variant="h6">
+          {title}
         </Typography>
         {session && babies.length > 0 && (
           <>
-            {babies.length > 1 ? (
-              <BabySwitcher babies={babies} babyId={babyId} onChange={onBabyChange} />
-            ) : (
-              <Typography aria-label={`当前宝宝：${babies[0].name}`} variant="body2">
-                {babies[0].name}
-              </Typography>
-            )}
+            <BabySwitcher babies={babies} babyId={babyId} onChange={onBabyChange} />
             <Tooltip title="添加宝宝">
-              <IconButton aria-label="添加宝宝" onClick={onAddBaby}>
+              <IconButton aria-label="添加宝宝" color="inherit" onClick={onAddBaby}>
                 <PersonAddIcon />
               </IconButton>
             </Tooltip>
@@ -513,7 +541,7 @@ function AppTopBar({
         )}
         {session && (
           <Tooltip title="退出当前家庭">
-            <IconButton aria-label="退出当前家庭" onClick={onSignOut}>
+            <IconButton aria-label="退出当前家庭" color="inherit" onClick={onSignOut}>
               <LogoutIcon />
             </IconButton>
           </Tooltip>
@@ -542,7 +570,7 @@ function navigationItems(
       value: "add",
       label: "新增",
       icon: <AddCircleOutlineIcon />,
-      selected: false,
+      selected: view === "add",
       onClick: onAdd,
       disabled: !canAdd,
     },
@@ -625,6 +653,7 @@ function Navigation({
 }
 
 function AppContent() {
+  const { showSnackbar } = useAppFeedback();
   const theme = useTheme();
   const wide = useMediaQuery(theme.breakpoints.up("md"));
   const [session, setSession] = useState<Session | null>(loadSession);
@@ -637,9 +666,9 @@ function AppContent() {
   const [records, setRecords] = useState<RecordItem[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<RecordItem | null>(null);
   const [recordEdit, setRecordEdit] = useState<{ snapshot?: RecordSnapshot } | null>(null);
-  const [recordFlowOpen, setRecordFlowOpen] = useState(isRecordFlowLocation);
   const [recordTypeEditorOpen, setRecordTypeEditorOpen] = useState(isRecordTypeEditorLocation);
   const [recordTypeEditorId, setRecordTypeEditorId] = useState(recordTypeEditorIdFromLocation);
+  const [recordTypeCreateOpen, setRecordTypeCreateOpen] = useState(false);
   const [babyDialogOpen, setBabyDialogOpen] = useState(false);
   const [loadingContext, setLoadingContext] = useState(Boolean(session));
   const [loadingRecords, setLoadingRecords] = useState(false);
@@ -648,7 +677,6 @@ function AppContent() {
 
   useEffect(() => {
     function syncLocation(): void {
-      setRecordFlowOpen(isRecordFlowLocation());
       setRecordTypeEditorOpen(isRecordTypeEditorLocation());
       setRecordTypeEditorId(recordTypeEditorIdFromLocation());
       setView(mainViewFromLocation());
@@ -657,7 +685,7 @@ function AppContent() {
         const found = records.find((record) => record.id === route.recordId);
         if (found) setSelectedRecord(found);
         setRecordEdit(route.page === "edit" ? {} : null);
-      } else if (!isRecordFlowLocation() && !isRecordTypeEditorLocation()) {
+      } else if (!isRecordTypeEditorLocation()) {
         setSelectedRecord(null);
         setRecordEdit(null);
       }
@@ -697,10 +725,12 @@ function AppContent() {
         if (nextBaby) saveBabyId(nextBaby);
       })
       .catch((cause) => {
-        if (active)
-          setContextError(
-            cause instanceof ApiError ? cause.message : "家庭数据加载失败，请刷新重试",
-          );
+        if (active) {
+          const message =
+            cause instanceof ApiError ? cause.message : "家庭数据加载失败，请刷新重试";
+          setContextError(message);
+          showSnackbar(message, "error");
+        }
       })
       .finally(() => {
         if (active) setLoadingContext(false);
@@ -708,7 +738,7 @@ function AppContent() {
     return () => {
       active = false;
     };
-  }, [session?.householdId]);
+  }, [session?.householdId, showSnackbar]);
 
   useEffect(() => {
     if (!session || !babyId) {
@@ -724,8 +754,11 @@ function AppContent() {
         if (active) setRecords(next);
       })
       .catch((cause) => {
-        if (active)
-          setRecordsError(cause instanceof ApiError ? cause.message : "记录加载失败，请稍后重试");
+        if (active) {
+          const message = cause instanceof ApiError ? cause.message : "记录加载失败，请稍后重试";
+          setRecordsError(message);
+          showSnackbar(message, "error");
+        }
       })
       .finally(() => {
         if (active) setLoadingRecords(false);
@@ -733,7 +766,7 @@ function AppContent() {
     return () => {
       active = false;
     };
-  }, [babyId, session?.householdId, showVoided]);
+  }, [babyId, session?.householdId, showSnackbar, showVoided]);
 
   function completeOnboarding(next: Session): void {
     saveSession(next);
@@ -741,10 +774,10 @@ function AppContent() {
     setView("timeline");
   }
   function changeMainView(next: AppView): void {
-    if (view === next && !recordFlowOpen) return;
+    if (view === next) return;
     window.history.pushState({}, "", mainViewUrl(next));
-    setRecordFlowOpen(false);
     setRecordTypeEditorOpen(false);
+    setRecordTypeCreateOpen(false);
     setView(next);
   }
   function signOut(): void {
@@ -757,32 +790,34 @@ function AppContent() {
     setRecords([]);
     setSelectedRecord(null);
     setRecordEdit(null);
-    setRecordFlowOpen(false);
     setRecordTypeEditorOpen(false);
+    setRecordTypeCreateOpen(false);
     setBabyDialogOpen(false);
   }
-  function openRecordFlow(): void {
-    window.history.pushState({ recordFlow: true }, "", recordFlowUrl(true));
-    setRecordFlowOpen(true);
+  function openAddView(): void {
+    changeMainView("add");
+  }
+  function openRecordTypeCreate(): void {
+    setRecordTypeCreateOpen(true);
   }
   function openRecordTypeEditor(recordTypeId?: string): void {
+    if (!recordTypeId) {
+      openRecordTypeCreate();
+      return;
+    }
     window.history.pushState(
       { recordTypeEditor: true, recordTypeId },
       "",
-      recordTypeEditorUrl(true, recordTypeId),
+      recordTypeEditorUrl(recordTypeId),
     );
     setRecordTypeEditorOpen(true);
-    setRecordTypeEditorId(recordTypeId ?? null);
+    setRecordTypeEditorId(recordTypeId);
   }
   function closeRecordTypeEditor(): void {
-    window.history.replaceState({}, "", recordTypeEditorUrl(false));
+    window.history.replaceState({}, "", recordTypeEditorUrl());
     setRecordTypeEditorOpen(false);
     setRecordTypeEditorId(null);
     setView("settings");
-  }
-  function closeRecordFlow(): void {
-    window.history.replaceState({}, "", recordFlowUrl(false));
-    setRecordFlowOpen(false);
   }
   function openRecordDetail(record: RecordItem): void {
     window.history.pushState({}, "", recordRouteUrl(record.id, "detail"));
@@ -816,7 +851,22 @@ function AppContent() {
   }
   function addRecord(next: RecordItem): void {
     setRecords((current) => [next, ...current.filter((item) => item.id !== next.id)]);
-    closeRecordFlow();
+    window.history.replaceState({}, "", mainViewUrl("timeline"));
+    setView("timeline");
+  }
+  async function removeBaby(baby: Baby): Promise<void> {
+    if (!session || babies.length <= 1) return;
+    await deleteBaby(session.householdId, baby.id);
+    const remaining = babies.filter((item) => item.id !== baby.id);
+    const nextBabyId = babyId === baby.id ? (remaining[0]?.id ?? null) : babyId;
+    setBabies(remaining);
+    if (babyId === baby.id) {
+      setBabyId(nextBabyId);
+      setSelectedRecord(null);
+      setRecordEdit(null);
+      setRecords([]);
+      if (nextBabyId) saveBabyId(nextBabyId);
+    }
   }
 
   if (!session)
@@ -825,6 +875,7 @@ function AppContent() {
         <AppTopBar
           babies={[]}
           babyId={null}
+          title="开始使用"
           onAddBaby={() => undefined}
           onBabyChange={() => undefined}
           onSignOut={() => undefined}
@@ -833,21 +884,11 @@ function AppContent() {
         <OnboardingView onComplete={completeOnboarding} />
       </>
     );
-  if (recordFlowOpen && config && babyId && babies.length > 0)
-    return (
-      <RecordFlowView
-        baby={babies.find((baby) => baby.id === babyId) ?? babies[0]}
-        onCancel={closeRecordFlow}
-        onSaved={addRecord}
-        recordTypes={recordTypes}
-        session={session}
-      />
-    );
   if (recordTypeEditorOpen) {
     const editing = recordTypeEditorId
       ? recordTypes.find((item) => item.id === recordTypeEditorId)
       : undefined;
-    if (recordTypeEditorId && !editing)
+    if (!recordTypeEditorId || !editing)
       return <Typography sx={{ p: 4 }}>正在加载记录类型…</Typography>;
     return (
       <RecordTypeEditorView
@@ -903,6 +944,7 @@ function AppContent() {
       <AppTopBar
         babies={babies}
         babyId={babyId}
+        title={appViewTitle(view)}
         onAddBaby={() => setBabyDialogOpen(true)}
         onBabyChange={(id) => {
           setBabyId(id);
@@ -918,11 +960,6 @@ function AppContent() {
         sx={{ ml: { md: wide ? "200px" : 0 }, p: { xs: 2, sm: 3 }, pb: { xs: 10, md: 4 } }}
       >
         {loadingContext && <Typography color="text.secondary">正在加载家庭数据…</Typography>}
-        {contextError && (
-          <Typography color="error" role="alert">
-            {contextError}
-          </Typography>
-        )}
         {!loadingContext && !contextError && babies.length === 0 && view !== "settings" && (
           <BabySetupView
             onCreated={(baby) => {
@@ -936,9 +973,12 @@ function AppContent() {
         )}
         {!loadingContext && !contextError && config && view === "settings" && (
           <SettingsView
+            babies={babies}
+            babyId={babyId}
             config={config}
-            onAddRecordType={openRecordTypeEditor}
+            onAddRecordType={openRecordTypeCreate}
             onConfigChange={setConfig}
+            onDeleteBaby={removeBaby}
             onEditRecordType={(item) => openRecordTypeEditor(item.id)}
             onRecordTypesChange={setRecordTypes}
             recordTypes={recordTypes}
@@ -952,17 +992,6 @@ function AppContent() {
           babyId &&
           view === "timeline" && (
             <Stack spacing={3}>
-              <Box>
-                <Typography color="text.secondary" variant="overline">
-                  当前宝宝 · {babies.find((baby) => baby.id === babyId)?.name ?? "宝宝"}
-                </Typography>
-                <Typography component="h1" variant="h4">
-                  记录时间线
-                </Typography>
-                <Typography color="text.secondary">
-                  按发生日期查看照护记录，短时间内的记录会自动聚合。
-                </Typography>
-              </Box>
               <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
                 <FormControlLabel
                   control={
@@ -978,20 +1007,28 @@ function AppContent() {
                 </Typography>
               </Stack>
               {loadingRecords && <Typography color="text.secondary">正在加载记录…</Typography>}
-              {recordsError && (
-                <Typography color="error" role="alert">
-                  {recordsError}
-                </Typography>
-              )}
               {!loadingRecords && !recordsError && (
                 <RecordTimeline config={config} onSelect={openRecordDetail} records={records} />
               )}
             </Stack>
           )}
+        {!loadingContext &&
+          !contextError &&
+          config &&
+          babies.length > 0 &&
+          babyId &&
+          view === "add" && (
+            <RecordFlowView
+              baby={babies.find((baby) => baby.id === babyId) ?? babies[0]}
+              onSaved={addRecord}
+              recordTypes={recordTypes}
+              session={session}
+            />
+          )}
       </Box>
       <Navigation
         canAdd={Boolean(babyId)}
-        onAdd={openRecordFlow}
+        onAdd={openAddView}
         onViewChange={changeMainView}
         view={view}
         wide={wide}
@@ -1001,9 +1038,20 @@ function AppContent() {
           setBabies((current) => [...current.filter((item) => item.id !== baby.id), baby]);
           setBabyId(baby.id);
           saveBabyId(baby.id);
+          showSnackbar("宝宝已添加", "success");
         }}
         onOpenChange={setBabyDialogOpen}
         open={babyDialogOpen}
+        session={session}
+      />
+      <RecordTypeCreateDialog
+        onClose={() => setRecordTypeCreateOpen(false)}
+        onSaved={(saved) => {
+          setRecordTypes((current) => [...current, saved]);
+          setRecordTypeCreateOpen(false);
+          showSnackbar("记录类型已创建", "success");
+        }}
+        open={recordTypeCreateOpen}
         session={session}
       />
     </Box>
