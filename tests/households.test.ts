@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { ensureBuild } from "./helpers/build";
-import { getJson, postJson } from "./helpers/http";
+import { getJson, postJson, sendJson } from "./helpers/http";
 import { makeTempDir, spawnProdServer, stopServer, type TestServer } from "./helpers/server";
 
 let testServer: TestServer;
@@ -85,6 +85,77 @@ describe("家庭、宝宝与服务端配置", () => {
     expect(joined.data.household.id).toBe(first.data.household.id);
     expect(joined.data.caregiver.nickname).toBe("爸爸");
     expect(joined.data.config).toBeUndefined();
+  });
+
+  it("删除宝宝会级联删除记录，并且不能删除最后一个宝宝", async () => {
+    const household = await postJson(testServer.base, "/api/households", {
+      name: "删除测试家",
+      nickname: "妈妈",
+    });
+    const householdId = household.data.household.id as string;
+    const first = await postJson(testServer.base, "/api/babies", {
+      householdId,
+      name: "宝宝甲",
+    });
+    const second = await postJson(testServer.base, "/api/babies", {
+      householdId,
+      name: "宝宝乙",
+    });
+    const type = await postJson(testServer.base, "/api/record-types", {
+      householdId,
+      name: "喂养",
+      fields: [],
+    });
+    const record = await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId: first.data.baby.id,
+      type: type.data.recordType.typeKey,
+      recordTime: "2026-08-25T08:00:00.000Z",
+      fieldValues: {},
+    });
+    const revised = await sendJson(
+      testServer.base,
+      `/api/records/${record.data.record.id}`,
+      { householdId, expectedVersion: 1, fieldValues: {} },
+      "PATCH",
+    );
+    const historyBeforeDelete = await getJson(
+      testServer.base,
+      `/api/records/${record.data.record.id}/versions?householdId=${householdId}`,
+    );
+
+    const deleted = await sendJson(
+      testServer.base,
+      `/api/babies/${first.data.baby.id}?householdId=${householdId}`,
+      undefined,
+      "DELETE",
+    );
+    const remaining = await getJson(testServer.base, `/api/babies?householdId=${householdId}`);
+    const deletedRecords = await getJson(
+      testServer.base,
+      `/api/records?householdId=${householdId}&babyId=${first.data.baby.id}`,
+    );
+    const deletedHistory = await getJson(
+      testServer.base,
+      `/api/records/${record.data.record.id}/versions?householdId=${householdId}`,
+    );
+    const deleteLast = await sendJson(
+      testServer.base,
+      `/api/babies/${second.data.baby.id}?householdId=${householdId}`,
+      undefined,
+      "DELETE",
+    );
+
+    expect(deleted.status).toBe(200);
+    expect(revised.status).toBe(200);
+    expect(historyBeforeDelete.data.versions).toHaveLength(1);
+    expect(remaining.data.babies).toEqual([
+      expect.objectContaining({ id: second.data.baby.id, name: "宝宝乙" }),
+    ]);
+    expect(deletedRecords.data.records).toEqual([]);
+    expect(deletedHistory.status).toBe(404);
+    expect(deleteLast.status).toBe(409);
+    expect(deleteLast.data.message).toBe("至少保留一个宝宝，无法删除");
   });
 
   it("不存在的家庭不能读取或创建配置", async () => {

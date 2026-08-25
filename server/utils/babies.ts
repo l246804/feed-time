@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createError } from "h3";
 import { ensureSchema, getDb, withTransaction } from "./db";
 import { householdExists } from "./households";
-import { throwNotFound } from "./validation";
+import { throwConflict, throwNotFound } from "./validation";
 
 export interface BabySummary {
   id: string;
@@ -90,16 +90,17 @@ export async function createBaby(householdId: string, name: string): Promise<Bab
 
 export async function deleteBaby(householdId: string, babyId: string): Promise<void> {
   await householdOwnsBaby(householdId, babyId);
-  const hasRecords =
-    rowsOf<{ hit: number }>(
-      await getDb().sql`
-    SELECT 1 AS hit FROM record WHERE baby_id = ${babyId} LIMIT 1
-  `,
-    ).length > 0;
-  if (hasRecords) throw createError({ statusCode: 409, statusMessage: "该宝宝已有记录，不能删除" });
-  await withTransaction((db) =>
-    db.sql`
-    DELETE FROM baby WHERE id = ${babyId} AND household_id = ${householdId}
-  `.then(() => undefined),
-  );
+  await withTransaction(async (db) => {
+    const babyCount =
+      rowsOf<{ count: number }>(
+        await db.sql`
+      SELECT COUNT(*) AS count FROM baby WHERE household_id = ${householdId}
+    `,
+      )[0]?.count ?? 0;
+    if (babyCount <= 1) throwConflict("至少保留一个宝宝，无法删除");
+
+    // record_revision rows are removed through record's ON DELETE CASCADE.
+    await db.sql`DELETE FROM record WHERE baby_id = ${babyId} AND household_id = ${householdId}`;
+    await db.sql`DELETE FROM baby WHERE id = ${babyId} AND household_id = ${householdId}`;
+  });
 }
