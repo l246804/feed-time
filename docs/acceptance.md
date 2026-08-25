@@ -4,15 +4,15 @@
 
 ## 自动化证据
 
-| 范围                                     | 证据                                                                                       |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 新家庭空记录类型目录、配置与设置页空状态 | `tests/households.test.ts`、`tests/config.test.ts`、`src/components/SettingsView.test.tsx` |
-| MUI 引导、导航、全页流程与主题切换       | `src/App.test.tsx`                                                                         |
-| 单一视口滚动容器与详情/历史流程          | `src/components/AppPage.test.tsx`、`src/components/RecordDetail.test.tsx`                  |
-| 数值、文本、字典三类字段的通用表单       | `src/components/RecordEditor.test.tsx`                                                     |
-| 类型、字段和选项生命周期                 | `tests/record-field-lifecycle.test.ts`、`src/components/SettingsView.test.tsx`             |
-| 快照记录、历史版本与状态                 | `tests/record-snapshots.test.ts`、`tests/record-history.test.ts`                           |
-| 生产页面、数据库版本与开发服务           | `tests/health.test.ts`、`tests/dev-smoke.test.ts`                                          |
+| 范围                               | 证据                                                                                       |
+| ---------------------------------- | ------------------------------------------------------------------------------------------ |
+| 家庭、宝宝生命周期与设置页空状态   | `tests/households.test.ts`、`tests/config.test.ts`、`src/components/SettingsView.test.tsx` |
+| MUI 引导、导航、全页流程与主题切换 | `src/App.test.tsx`                                                                         |
+| 单一视口滚动容器与详情/历史流程    | `src/components/AppPage.test.tsx`、`src/components/RecordDetail.test.tsx`                  |
+| 数值、文本、字典三类字段的通用表单 | `src/components/RecordEditor.test.tsx`                                                     |
+| 类型、字段和选项生命周期           | `tests/record-field-lifecycle.test.ts`、`src/components/SettingsView.test.tsx`             |
+| 快照记录、历史版本与状态           | `tests/record-snapshots.test.ts`、`tests/record-history.test.ts`                           |
+| 生产页面、数据库版本与开发服务     | `tests/health.test.ts`、`tests/dev-smoke.test.ts`                                          |
 
 运行全部检查：
 
@@ -24,10 +24,10 @@ vp run build
 
 ## 功能验收
 
-1. 创建家庭或使用邀请码加入家庭；创建首个宝宝后进入记录时间线。
-2. 主页面在窄屏底部、宽屏左侧固定显示“记录 / 新增 / 设置”三个入口。新增、详情、编辑和类型配置均为全页跳转，子页面隐藏导航并支持浏览器返回。
+1. 创建家庭或使用邀请码加入家庭；创建首个宝宝后进入记录时间线。设置页可以删除非最后一个宝宝，删除会同时永久删除该宝宝的全部记录和历史版本；家庭至少保留一个宝宝。
+2. 主页面在窄屏底部、宽屏左侧固定显示“记录 / 新增 / 设置”三个入口。新增记录和记录类型创建使用弹窗；详情、编辑和类型配置支持浏览器返回，详情页的返回操作位于底部操作区。
 3. 设置页可以新增、编辑、停用、恢复、删除和排序记录类型，并为它按顺序添加数值、文本或字典字段；记录时间是系统内建必填字段，备注是系统内建可选字段，不需要重复配置。
-4. 新增记录先选择启用的类型，再进入该类型的通用填写页。数值字段使用定义中的单位、步进和默认值，字典字段只显示可用选项；没有额外字段的类型也可以只记录备注。
+4. 新增页列出启用的记录类型，点击类型后在弹窗中填写记录。数值字段使用定义中的单位、步进和默认值，字典字段只显示可用选项；没有字段配置时显示“暂无字段配置”。
 5. 每条记录都保存记录时间、可选备注和自定义字段值。
 6. 时间线沿用按自然日与聚合窗口分组的列表；类型名称、图标、摘要和详情字段都读取同一份类型定义，不为具体类型写专用表单。
 7. 新增页、详情页、编辑页与类型配置页均使用确定的 `100dvh` 页面壳，只保留一个纵向滚动区；长表单、长详情和底部操作均可触达。

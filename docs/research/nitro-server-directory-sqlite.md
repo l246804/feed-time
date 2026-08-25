@@ -10,7 +10,7 @@
 3. Nitro 原生提供两条前端静态服务路径：`public/` 文件直接公开；根部 `index.html` 可作为未匹配请求的 renderer，从而支持 SPA fallback。生产构建会把公开资源复制到 `.output/public/`。
 4. Nitro 的 SQL 层目前仍是 experimental。启用 `experimental.database` 后，默认连接是 SQLite，Nitro 文档给出的默认运行时文件是 `.data/db.sqlite`；本仓库通过 `options.name: "feed-time"` 使用 `.data/feed-time.sqlite`。通过 `useDatabase()` 获取连接，用 `db.sql`、`db.exec` 和 `db.prepare` 执行 SQL。
 5. 当前 `connector: "sqlite"` 走 db0 的 `node-sqlite` 别名，即 Node 原生 `node:sqlite`。本仓库在 `package.json` 用 `engines.node` 固定为 `^22.18.0 || >=24.11.0`，这是同时满足 Vite+、Nitro 和当前 SQLite connector 的交集；`docs/deployment.md` 有意不重复维护运行时说明。
-6. 对一个没有旧数据、明确不做 legacy migration 的新数据库，最小可靠方案是：一次性的规范 DDL bootstrap、明确的主键/唯一/非空/检查/外键约束、参数化 DML、一次初始化的并发门闩，以及把 `.data/` 当作可写且持久化的运行时状态。`CREATE TABLE IF NOT EXISTS` 只保证“缺表时创建”；如果同名表已经存在但结构不同，它不会替你升级结构。
+6. 对新数据库，最小可靠方案是一次性的规范 DDL bootstrap、明确的主键/唯一/非空/检查/外键约束、参数化 DML、一次初始化的并发门闩，以及把 `.data/` 当作可写且持久化的运行时状态。对已经使用当前快照模型的数据库，结构变化必须增加显式版本迁移；不兼容的快照前旧模型仍按重置策略处理。`CREATE TABLE IF NOT EXISTS` 只保证“缺表时创建”；如果同名表已经存在但结构不同，它不会替你升级结构。
 
 ## 1. 本仓库的适用关系
 
@@ -33,7 +33,7 @@ nitro({
 
 仓库的 `docs/deployment.md` 只声明文档范围，不承载 Node 版本契约；当前版本契约位于 `package.json` 的 `engines.node`。它取 Vite+ `^20.19.0 || ^22.18.0 || >=24.11.0`、Nitro `^20.19.0 || >=22.12.0` 与 SQLite connector 的交集，故项目使用 `^22.18.0 || >=24.11.0`。[仓库 package manifest](../../package.json)、[仓库部署说明](../../docs/deployment.md)、[db0 SQLite connector](https://db0.unjs.io/connectors/sqlite)
 
-仓库当前 `server/utils/db.ts` 只负责规范化 schema 的初始化和版本门闩；本次重构不读取或迁移旧数据库文件，后续结构变化再增加显式 migration。[当前数据库 helper](../../server/utils/db.ts)
+仓库当前 `server/utils/db.ts` 负责规范化 schema 的初始化、版本门闩，以及从 `0009-final-snapshot-reset` 到 `0010-record-updater` 的兼容迁移；不兼容的快照前旧数据库仍不读取或迁移业务数据，而是按当前重置策略重新建立结构。[当前数据库 helper](../../server/utils/db.ts)
 
 ## 2. `server/` 目录约定与 handler discovery
 
@@ -130,9 +130,9 @@ Nitro 的 connector 列表中，`sqlite` 是 Node.js built-in SQLite 的别名�
 
 Nitro 应用通常应优先使用 `useDatabase()` 的 db0 抽象，而不是在 route 中另开一个 `DatabaseSync` 连接；原生 API 主要用于理解 connector 的运行时限制或确实需要底层能力时。[Node.js `node:sqlite`](https://nodejs.org/api/sqlite.html)
 
-## 5. 新数据库、无 legacy migration 的设计约束
+## 5. 新数据库 bootstrap 与兼容迁移边界
 
-这里的“无 legacy migration”意味着：没有需要兼容的既有生产库，不为早期列名补列、不回填旧数据，也不把应用启动时的 schema evolution 当作本 ticket 的目标。它不意味着可以省略 schema bootstrap；第一次启动仍必须把空数据库变成一个可用数据库。
+这里的“无 legacy migration”只针对快照模型之前的旧生产库：不为早期固定类型、旧列名或缺失快照的数据编写兼容层。当前快照模型内的增量结构变化则必须通过显式版本迁移完成，例如 `0010-record-updater` 会为已标记的 `0009` 数据库补列并回填最近更新者。它不意味着可以省略 schema bootstrap；第一次启动仍必须把空数据库变成一个可用数据库。
 
 ### 5.1 Schema bootstrap
 
@@ -186,12 +186,12 @@ node .output/server/index.mjs # Node production runtime
 
 若只执行 `vp build`，它仍是合法的 Vite production build，但不会额外执行仓库 `tsc` script；若只执行 `vp preview`，它是本地预览，不应替代对 `.output/server/index.mjs` 的生产冒烟验证。上面关于本仓库的部分是由仓库 `package.json`/`vite.config.ts` 与 Vite+/Nitro 官方命令语义合并得到的适用性结论。
 
-## 7. 建议的 fresh-only 决策清单
+## 7. 建议的 schema 与部署决策清单
 
 在不修改本 ticket 范围之外文件的前提下，后续实现应明确以下决策：
 
 1. 保持 Node preset + Nitro experimental database + `connector: "sqlite"`，还是改用另一个 connector；若保持当前配置，CI、开发机和部署机统一 `package.json` 声明的 Node `^22.18.0 || >=24.11.0`。
-2. 把一份 canonical DDL 作为新库 bootstrap；只做初次建表、索引、约束和必要的初始 seed，不做旧列探测、`ALTER TABLE`、旧数据复制或回填。
+2. 把一份 canonical DDL 作为新库 bootstrap；当前模型后续变化使用显式版本迁移，明确列探测、`ALTER TABLE`、旧数据复制或回填的适用版本；对不兼容的快照前模型仍执行重置。
 3. 用共享 Promise/启动 gate 确保 schema 完成后才处理需要数据库的请求；把 schema bootstrap 失败视为启动/请求失败，不静默继续。
 4. 所有请求数据通过 `db.sql` 参数绑定或 prepared statement 进入 SQL；`db.exec` 仅用于可信的固定 schema SQL。
 5. 设计短写事务和锁等待策略；明确是否启用 WAL，并把 `db`、`-wal`、`-shm` 与在线备份/停机备份流程一起测试。
