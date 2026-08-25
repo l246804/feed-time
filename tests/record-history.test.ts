@@ -98,7 +98,7 @@ describe("记录编辑、历史与状态 API", () => {
       versions.data.versions.map(
         (version: { snapshot: { version: number } }) => version.snapshot.version,
       ),
-    ).toEqual([3, 2, 1]);
+    ).toEqual([2, 1]);
 
     const voided = await postJson(testServer.base, `/api/records/${recordId}/void`, {
       householdId,

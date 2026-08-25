@@ -20,7 +20,7 @@ describe("生产服务冒烟", () => {
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.service).toBe("feed-time");
-    expect(body.schemaVersion).toBe("0009-final-snapshot-reset");
+    expect(body.schemaVersion).toBe("0010-record-updater");
   });
 
   it("不再提供统计接口", async () => {

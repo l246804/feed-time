@@ -91,13 +91,6 @@ function rowsOf<T>(result: unknown): T[] {
   return Array.isArray(rows) ? rows : [];
 }
 
-function asRecordData(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw createError({ statusCode: 400, statusMessage: "记录字段格式无效" });
-  }
-  return value as Record<string, unknown>;
-}
-
 export function validateRecordType(value: unknown): RecordType {
   if (typeof value !== "string" || value.trim().length === 0 || value.length > 100) {
     throw createError({ statusCode: 400, statusMessage: "记录类型无效" });
@@ -151,27 +144,6 @@ export async function getRecordById(id: string, householdId?: string): Promise<R
   return rows[0] ? toRecord(rows[0]) : null;
 }
 
-function normalizeValidatedData(value: Record<string, string | number>): {
-  fieldValues: RecordData;
-  remark: string | null;
-} {
-  const fieldValues = { ...value };
-  const remark = typeof fieldValues.remark === "string" ? fieldValues.remark : null;
-  delete fieldValues.remark;
-  return { fieldValues, remark };
-}
-
-function recordValidationValue(fieldValues: unknown, remark: string | null | undefined): unknown {
-  const values = asRecordData(fieldValues);
-  if (Object.prototype.hasOwnProperty.call(values, "remark")) {
-    throw createError({ statusCode: 400, statusMessage: "备注必须通过 remark 字段传入" });
-  }
-  return {
-    ...values,
-    ...(remark === undefined ? {} : { remark }),
-  };
-}
-
 export interface CreateRecordInput {
   householdId: string;
   babyId: string;
@@ -192,16 +164,15 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
   const definition = await getRecordType(input.householdId, type);
   if (!definition) throw createError({ statusCode: 400, statusMessage: "记录类型不存在" });
   const recordTime = requireIsoTime(input.recordTime, "记录时间");
-  const remark = optionalText(input.remark, "备注");
+  const remark = optionalText(input.remark, "备注") ?? null;
   const validated = await validateConfiguredRecordData({
     householdId: input.householdId,
     typeKey: type,
-    value: recordValidationValue(input.fieldValues, remark),
+    value: input.fieldValues,
     mode: "create",
     definition,
   });
   if (validated === null) throw createError({ statusCode: 400, statusMessage: "记录类型不存在" });
-  const normalized = normalizeValidatedData(validated);
   const snapshot = cloneRecordTypeSnapshot(definition);
   const now = new Date().toISOString();
   const id = randomUUID();
@@ -212,7 +183,7 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
          field_values_json, record_type_snapshot_json, status, current_version, created_at, updated_at)
       VALUES (
         ${id}, ${input.householdId}, ${input.babyId}, ${input.caregiverId}, ${input.caregiverId}, ${type},
-        ${recordTime}, ${normalized.remark}, ${JSON.stringify(normalized.fieldValues)},
+        ${recordTime}, ${remark}, ${JSON.stringify(validated)},
         ${JSON.stringify(snapshot)}, 'active', 1, ${now}, ${now}
       )
     `;
@@ -287,13 +258,12 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
   const validated = await validateConfiguredRecordData({
     householdId: input.householdId,
     typeKey: current.type,
-    value: recordValidationValue(input.fieldValues, nextRemark),
+    value: input.fieldValues,
     mode: "edit",
     definition: current.recordTypeSnapshot,
     currentData: current.fieldValues,
   });
   if (validated === null) throw createError({ statusCode: 400, statusMessage: "记录类型不存在" });
-  const normalized = normalizeValidatedData(validated);
   const now = new Date().toISOString();
   const nextVersion = current.currentVersion + 1;
   await withTransaction(async (db) => {
@@ -318,8 +288,8 @@ export async function updateRecord(input: UpdateRecordInput): Promise<RecordRow>
     `;
     await db.sql`
       UPDATE record
-      SET record_time = ${nextRecordTime}, remark = ${normalized.remark},
-          field_values_json = ${JSON.stringify(normalized.fieldValues)},
+      SET record_time = ${nextRecordTime}, remark = ${nextRemark},
+          field_values_json = ${JSON.stringify(validated)},
           current_version = ${nextVersion}, updated_by = ${input.changedBy}, updated_at = ${now}
       WHERE id = ${input.id} AND household_id = ${input.householdId}
     `;
@@ -368,19 +338,6 @@ export async function toggleRecordStatus(input: {
   return updated;
 }
 
-function currentSnapshot(record: RecordRow): RecordSnapshot {
-  return {
-    id: `${record.id}-version-${record.currentVersion}`,
-    recordId: record.id,
-    version: record.currentVersion,
-    type: record.type,
-    recordTime: record.recordTime,
-    remark: record.remark,
-    fieldValues: record.fieldValues,
-    recordTypeSnapshot: record.recordTypeSnapshot,
-  };
-}
-
 export async function getRecordVersions(
   id: string,
   householdId: string,
@@ -399,29 +356,21 @@ export async function getRecordVersions(
       ORDER BY v.version DESC
     `,
   );
-  return [
-    {
-      snapshot: currentSnapshot(current),
-      changedBy: current.updatedBy,
-      changedByNickname: current.updatedByNickname,
-      changedAt: current.updatedAt,
+  return rows.map((row) => ({
+    snapshot: {
+      id: row.id,
+      recordId: row.record_id,
+      version: row.version,
+      type: current.type,
+      recordTime: row.record_time,
+      remark: row.remark,
+      fieldValues: JSON.parse(row.field_values_json) as RecordData,
+      recordTypeSnapshot: current.recordTypeSnapshot,
     },
-    ...rows.map((row) => ({
-      snapshot: {
-        id: row.id,
-        recordId: row.record_id,
-        version: row.version,
-        type: current.type,
-        recordTime: row.record_time,
-        remark: row.remark,
-        fieldValues: JSON.parse(row.field_values_json) as RecordData,
-        recordTypeSnapshot: current.recordTypeSnapshot,
-      },
-      changedBy: row.changed_by,
-      changedByNickname: row.changed_by_nickname,
-      changedAt: row.changed_at,
-    })),
-  ];
+    changedBy: row.changed_by,
+    changedByNickname: row.changed_by_nickname,
+    changedAt: row.changed_at,
+  }));
 }
 
 export function parseRecordQueryTime(value: unknown, label: string): string | undefined {

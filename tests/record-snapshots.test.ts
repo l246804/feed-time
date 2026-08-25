@@ -57,6 +57,20 @@ describe("记录类型快照 API", () => {
     });
     expect(missingTime.status).toBe(400);
 
+    const coupledRemark = await postJson(testServer.base, "/api/records", {
+      householdId,
+      babyId,
+      type: definition.typeKey,
+      recordTime: "2026-08-24T08:30:00.000Z",
+      fieldValues: {
+        [field("剂量").fieldKey]: 1.5,
+        [field("药名").fieldKey]: "退烧药",
+        [field("方式").fieldKey]: "oral",
+        remark: "备注必须独立传入",
+      },
+    });
+    expect(coupledRemark.status).toBe(400);
+
     const created = await postJson(testServer.base, "/api/records", {
       householdId,
       babyId,
@@ -108,6 +122,13 @@ describe("记录类型快照 API", () => {
         recordTypeSnapshot: expect.objectContaining({ name: "用药", icon: "medication" }),
       }),
     );
+    const boundedRecords = await getJson(
+      testServer.base,
+      `/api/records?householdId=${householdId}&babyId=${babyId}&from=2026-08-24T08:00:00.000Z&to=2026-08-24T09:00:00.000Z`,
+    );
+    expect(boundedRecords.data.records).toContainEqual(
+      expect.objectContaining({ id: created.data.record.id }),
+    );
   });
 
   it("版本历史沿用主记录快照而不复制作废状态", async () => {
@@ -143,11 +164,10 @@ describe("记录类型快照 API", () => {
       testServer.base,
       `/api/records/${created.data.record.id}/versions?householdId=${householdId}`,
     );
-    expect(versions.data.versions).toHaveLength(2);
-    expect(versions.data.versions[0].snapshot).toMatchObject({ version: 2, remark: "补记" });
-    expect(versions.data.versions[1].snapshot).toMatchObject({ version: 1, remark: "上午小睡" });
+    expect(versions.data.versions).toHaveLength(1);
+    expect(versions.data.versions[0].snapshot).toMatchObject({ version: 1, remark: "上午小睡" });
     expect(versions.data.versions[0].snapshot.recordTypeSnapshot).toEqual(
-      versions.data.versions[1].snapshot.recordTypeSnapshot,
+      created.data.record.recordTypeSnapshot,
     );
     expect(versions.data.versions[0].snapshot).not.toHaveProperty("status");
   });

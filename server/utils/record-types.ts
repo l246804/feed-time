@@ -1200,14 +1200,12 @@ export async function validateConfiguredRecordData(input: {
   const raw = asBody(input.value);
   const knownFields = new Map(definition.fields.map((field) => [field.fieldKey, field]));
   for (const key of Object.keys(raw)) {
-    if (key !== "remark" && !knownFields.has(key)) {
+    if (!knownFields.has(key)) {
       throw createError({ statusCode: 400, statusMessage: `未知字段：${key}` });
     }
   }
 
   const result: Record<string, string | number> = {};
-  const remark = optionalText(raw.remark, "备注");
-  if (remark !== undefined) result.remark = remark;
   for (const field of definition.fields) {
     const value = raw[field.fieldKey];
     if (isEmpty(value)) {

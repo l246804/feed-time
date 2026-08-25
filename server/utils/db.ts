@@ -5,8 +5,8 @@ export type AppDatabase = ReturnType<typeof useDatabase>;
 const schemaReadyByDatabase = new WeakMap<object, Promise<void>>();
 
 // The application intentionally starts from the snapshot-backed model. Existing
-// development data is discarded instead of being migrated between incompatible
-// record representations.
+// data from incompatible pre-snapshot schemas is discarded, while additive
+// changes to the current model use explicit migrations below.
 const FINAL_SCHEMA = `
 DELETE FROM schema_migrations;
 DROP TABLE IF EXISTS record_revision;
@@ -158,7 +158,15 @@ CREATE INDEX idx_record_household_record_time ON record(household_id, record_tim
 CREATE INDEX idx_revision_record_version ON record_revision(record_id, version DESC);
 `;
 
-const FINAL_MIGRATION = { version: "0009-final-snapshot-reset", sql: FINAL_SCHEMA };
+const SNAPSHOT_SCHEMA_VERSION = "0009-final-snapshot-reset";
+const CURRENT_SCHEMA_VERSION = "0010-record-updater";
+// SQLite cannot add a NOT NULL REFERENCES column in place. Backfill every row
+// before publishing the new version; all current writes supply a validated ID.
+const ADD_RECORD_UPDATER = `
+ALTER TABLE record
+  ADD COLUMN updated_by TEXT REFERENCES caregiver(id) ON DELETE RESTRICT;
+UPDATE record SET updated_by = caregiver_id WHERE updated_by IS NULL;
+`;
 
 function rowsOf<T>(result: unknown): T[] {
   const rows = (result as { rows?: T[] } | undefined)?.rows;
@@ -170,16 +178,28 @@ async function initSchema(db: AppDatabase): Promise<void> {
   await db.exec(
     "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)",
   );
-  const applied = rowsOf<{ version: string }>(
-    await db.sql`SELECT version FROM schema_migrations WHERE version = ${FINAL_MIGRATION.version} LIMIT 1`,
+  const current = rowsOf<{ version: string }>(
+    await db.sql`SELECT version FROM schema_migrations WHERE version = ${CURRENT_SCHEMA_VERSION} LIMIT 1`,
   );
-  if (applied.length > 0) return;
+  if (current.length > 0) return;
+  const snapshot = rowsOf<{ version: string }>(
+    await db.sql`SELECT version FROM schema_migrations WHERE version = ${SNAPSHOT_SCHEMA_VERSION} LIMIT 1`,
+  );
   await db.exec("BEGIN");
   try {
-    await db.exec(FINAL_MIGRATION.sql);
+    if (snapshot.length > 0) {
+      const columns = rowsOf<{ name: string }>(await db.sql`PRAGMA table_info(record)`);
+      if (!columns.some((column) => column.name === "updated_by")) {
+        await db.exec(ADD_RECORD_UPDATER);
+      } else {
+        await db.exec("UPDATE record SET updated_by = caregiver_id WHERE updated_by IS NULL");
+      }
+    } else {
+      await db.exec(FINAL_SCHEMA);
+    }
     await db.sql`
       INSERT INTO schema_migrations (version, applied_at)
-      VALUES (${FINAL_MIGRATION.version}, ${new Date().toISOString()})
+      VALUES (${CURRENT_SCHEMA_VERSION}, ${new Date().toISOString()})
     `;
     await db.exec("COMMIT");
   } catch (error) {
