@@ -27,6 +27,12 @@ vp run build
 
 `vp run build` 会先执行 TypeScript 检查，再生成前端和 Nitro 生产产物。
 
+## 部署
+
+生产构建入口是 `.output/server/index.mjs`；用户级 `systemd` 服务实际运行独立 release
+下的 `current/server/index.mjs`。服务单元和完整发布步骤见
+[`docs/deployment.md`](docs/deployment.md)。
+
 ## 文档
 
 - 领域词汇：[CONTEXT.md](CONTEXT.md)

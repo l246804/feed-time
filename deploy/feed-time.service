@@ -1,0 +1,26 @@
+[Unit]
+Description=喂养时光（feed-time）生产服务
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/feed-time
+ExecStart=%h/.vite-plus/bin/node %h/.local/share/feed-time/current/server/index.mjs
+
+# Nitro production runtime. Override these in the optional environment file when needed.
+Environment=NODE_ENV=production
+Environment=HOST=0.0.0.0
+Environment=PORT=43127
+EnvironmentFile=-%h/.config/feed-time/environment
+
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
