@@ -346,15 +346,37 @@ export async function updateConfig(
   return data.config;
 }
 
-export async function fetchRecords(
-  householdId: string,
-  babyId: string,
-  includeVoided = true,
-): Promise<RecordItem[]> {
-  const data = await getJson<{ records: RecordItem[] }>(
-    `/api/records${query({ householdId, babyId, includeVoided })}`,
+export interface RecordCursor {
+  recordTime: string;
+  id: string;
+}
+
+export interface RecordPage {
+  records: RecordItem[];
+  hasMore: boolean;
+}
+
+export async function fetchRecords(input: {
+  householdId: string;
+  babyId: string;
+  includeVoided: boolean;
+  olderThan?: RecordCursor;
+}): Promise<RecordPage> {
+  const data = await getJson<RecordPage>(
+    `/api/records${query({
+      householdId: input.householdId,
+      babyId: input.babyId,
+      includeVoided: input.includeVoided,
+      beforeTime: input.olderThan?.recordTime,
+      beforeId: input.olderThan?.id,
+    })}`,
   );
-  return data.records;
+  return { records: data.records, hasMore: data.hasMore };
+}
+
+export async function fetchRecord(id: string, householdId: string): Promise<RecordItem> {
+  const data = await getJson<{ record: RecordItem }>(`/api/records/${id}${query({ householdId })}`);
+  return data.record;
 }
 
 export async function createRecord(input: {

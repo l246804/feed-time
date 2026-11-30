@@ -193,6 +193,14 @@ export async function createRecord(input: CreateRecordInput): Promise<RecordRow>
   return record;
 }
 
+export interface RecordCursor {
+  recordTime: string;
+  id: string;
+}
+
+export const DEFAULT_RECORD_PAGE_SIZE = 50;
+export const MAX_RECORD_PAGE_SIZE = 200;
+
 export interface ListRecordsInput {
   householdId: string;
   babyId: string;
@@ -200,9 +208,16 @@ export interface ListRecordsInput {
   to?: string;
   type?: RecordType;
   includeVoided?: boolean;
+  limit: number;
+  cursor?: RecordCursor;
 }
 
-export async function listRecords(input: ListRecordsInput): Promise<RecordRow[]> {
+export interface ListRecordsResult {
+  records: RecordRow[];
+  hasMore: boolean;
+}
+
+export async function listRecords(input: ListRecordsInput): Promise<ListRecordsResult> {
   await ensureSchema();
   const where = ["r.household_id = ?", "r.baby_id = ?"];
   const params: (string | number)[] = [input.householdId, input.babyId];
@@ -219,13 +234,20 @@ export async function listRecords(input: ListRecordsInput): Promise<RecordRow[]>
     where.push("r.type_key = ?");
     params.push(input.type);
   }
+  if (input.cursor) {
+    where.push("(r.record_time < ? OR (r.record_time = ? AND r.id < ?))");
+    params.push(input.cursor.recordTime, input.cursor.recordTime, input.cursor.id);
+  }
   const rows = (await getDb()
     .prepare(
-      `${CURRENT_RECORD_SELECT} WHERE ${where.join(" AND ")} ORDER BY r.record_time DESC, r.id DESC`,
+      `${CURRENT_RECORD_SELECT} WHERE ${where.join(" AND ")} ORDER BY r.record_time DESC, r.id DESC LIMIT ?`,
     )
-    .bind(...params)
+    .bind(...params, input.limit + 1)
     .all()) as unknown as RecordDbRow[];
-  return rows.map(toRecord);
+  return {
+    records: rows.slice(0, input.limit).map(toRecord),
+    hasMore: rows.length > input.limit,
+  };
 }
 
 export interface UpdateRecordInput {

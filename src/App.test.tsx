@@ -19,11 +19,7 @@ function setMediaQueries(wide = false): void {
   );
 }
 
-function mockLoadedHousehold(
-  recordTypes: unknown[] = [],
-  records: unknown[] = [],
-  recordsFailed = false,
-): void {
+function seedSession(): void {
   window.localStorage.setItem(
     "feedtime.session",
     JSON.stringify({
@@ -36,6 +32,14 @@ function mockLoadedHousehold(
     }),
   );
   window.localStorage.setItem("feedtime.baby", "baby-1");
+}
+
+function mockLoadedHousehold(
+  recordTypes: unknown[] = [],
+  records: unknown[] = [],
+  recordsFailed = false,
+): void {
+  seedSession();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const path =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -46,10 +50,17 @@ function mockLoadedHousehold(
     if (path.startsWith("/api/babies?"))
       return new Response(JSON.stringify({ babies: [{ id: "baby-1", name: "团团" }] }));
     if (path.startsWith("/api/record-types?")) return new Response(JSON.stringify({ recordTypes }));
+    if (path.startsWith("/api/records/")) {
+      const id = path.slice("/api/records/".length).split("?")[0];
+      const found = (records as Array<{ id: string }>).find((item) => item.id === id);
+      return found
+        ? new Response(JSON.stringify({ record: found }))
+        : new Response(JSON.stringify({ error: true }), { status: 404 });
+    }
     if (path.startsWith("/api/records?")) {
       return recordsFailed
         ? new Response(JSON.stringify({ error: true }), { status: 500 })
-        : new Response(JSON.stringify({ records }));
+        : new Response(JSON.stringify({ records, hasMore: false }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -249,5 +260,74 @@ describe("React 应用引导", () => {
     expect(await screen.findByRole("heading", { name: "新增记录" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "睡眠" }));
     expect(await screen.findByRole("dialog", { name: "新增睡眠记录" })).toBeTruthy();
+  });
+
+  it("首屏只加载一页并可点击加载更早记录追加下一页", async () => {
+    const definition = {
+      id: "sleep",
+      typeKey: "sleep",
+      name: "睡眠",
+      icon: "bedtime",
+      sortOrder: 0,
+      enabled: true,
+      fields: [],
+    };
+    const makeRecord = (id: string, recordTime: string, remark: string) => ({
+      id,
+      householdId: "household",
+      babyId: "baby-1",
+      caregiverId: "caregiver",
+      caregiverNickname: "妈妈",
+      updatedBy: "caregiver",
+      updatedByNickname: "妈妈",
+      type: "sleep",
+      recordTime,
+      remark,
+      fieldValues: {},
+      recordTypeSnapshot: definition,
+      status: "active",
+      currentVersion: 1,
+      updatedAt: recordTime,
+    });
+    const page1 = [
+      makeRecord("rec-new", "2026-08-23T09:00:00.000Z", "第一页较新"),
+      makeRecord("rec-old", "2026-08-22T09:00:00.000Z", "第一页较旧"),
+    ];
+    const page2 = [makeRecord("rec-older", "2026-08-21T09:00:00.000Z", "第二页记录")];
+    const requested: string[] = [];
+    seedSession();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (path.startsWith("/api/config?"))
+        return new Response(
+          JSON.stringify({ config: { householdId: "household", groupWindowMinutes: 5 } }),
+        );
+      if (path.startsWith("/api/babies?"))
+        return new Response(JSON.stringify({ babies: [{ id: "baby-1", name: "团团" }] }));
+      if (path.startsWith("/api/record-types?"))
+        return new Response(JSON.stringify({ recordTypes: [definition] }));
+      if (path.startsWith("/api/records?")) {
+        requested.push(path);
+        return path.includes("beforeTime=")
+          ? new Response(JSON.stringify({ records: page2, hasMore: false }))
+          : new Response(JSON.stringify({ records: page1, hasMore: true }));
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "记录时间线" });
+    expect(await screen.findByText(/第一页较新/)).toBeTruthy();
+    expect(screen.queryByText(/第二页记录/)).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: "加载更早的记录" }));
+
+    expect(await screen.findByText(/第二页记录/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("加载更早的记录")).toBeNull());
+    const pageTwoRequest = requested.find((url) => url.includes("beforeTime="));
+    expect(pageTwoRequest).toBeTruthy();
+    expect(pageTwoRequest).toContain("beforeTime=2026-08-22T09%3A00%3A00.000Z");
+    expect(pageTwoRequest).toContain("beforeId=rec-old");
   });
 });

@@ -40,7 +40,7 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import { useColorScheme, useTheme } from "@mui/material/styles";
-import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import {
   ApiError,
   clearSession,
@@ -49,11 +49,13 @@ import {
   deleteBaby,
   fetchBabies,
   fetchConfig,
+  fetchRecord,
   fetchRecordTypes,
   fetchRecords,
   joinHousehold,
   loadBabyId,
   loadSession,
+  type RecordCursor,
   saveBabyId,
   saveSession,
 } from "./api";
@@ -67,6 +69,7 @@ import RecordTimeline from "./components/RecordTimeline";
 import RecordTypeCreateDialog from "./components/RecordTypeCreateDialog";
 import RecordTypeEditorView from "./components/RecordTypeEditorView";
 import SettingsView from "./components/SettingsView";
+import { sortRecordsDescending } from "./domain/timeline";
 import type {
   Baby,
   HouseholdConfig,
@@ -652,6 +655,16 @@ function Navigation({
   );
 }
 
+function recordCursorOf(record: RecordItem): RecordCursor {
+  return { recordTime: record.recordTime, id: record.id };
+}
+
+function mergeRecords(current: RecordItem[], incoming: RecordItem[]): RecordItem[] {
+  const byId = new Map(current.map((record) => [record.id, record]));
+  for (const record of incoming) byId.set(record.id, record);
+  return sortRecordsDescending([...byId.values()]);
+}
+
 function AppContent() {
   const { showSnackbar } = useAppFeedback();
   const theme = useTheme();
@@ -664,6 +677,9 @@ function AppContent() {
   const [view, setView] = useState<AppView>(mainViewFromLocation);
   const [showVoided, setShowVoided] = useState(true);
   const [records, setRecords] = useState<RecordItem[]>([]);
+  const [recordsHasMore, setRecordsHasMore] = useState(false);
+  const [recordsCursor, setRecordsCursor] = useState<RecordCursor | null>(null);
+  const [loadingMoreRecords, setLoadingMoreRecords] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<RecordItem | null>(null);
   const [recordEdit, setRecordEdit] = useState<{ snapshot?: RecordSnapshot } | null>(null);
   const [recordTypeEditorOpen, setRecordTypeEditorOpen] = useState(isRecordTypeEditorLocation);
@@ -674,6 +690,8 @@ function AppContent() {
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [contextError, setContextError] = useState("");
   const [recordsError, setRecordsError] = useState("");
+  const deepLinkFetchRef = useRef(new Set<string>());
+  const recordsQueryRef = useRef(0);
 
   useEffect(() => {
     function syncLocation(): void {
@@ -694,6 +712,24 @@ function AppContent() {
     window.addEventListener("popstate", syncLocation);
     return () => window.removeEventListener("popstate", syncLocation);
   }, [records]);
+
+  useEffect(() => {
+    if (!session || loadingContext || loadingRecords) return;
+    const route = recordRouteFromLocation();
+    if (!route) return;
+    if (records.some((record) => record.id === route.recordId)) return;
+    if (selectedRecord?.id === route.recordId) return;
+    if (deepLinkFetchRef.current.has(route.recordId)) return;
+    deepLinkFetchRef.current.add(route.recordId);
+    void fetchRecord(route.recordId, session.householdId)
+      .then((record) => setSelectedRecord(record))
+      .catch((cause) => {
+        showSnackbar(
+          cause instanceof ApiError ? cause.message : "记录加载失败，请稍后重试",
+          "error",
+        );
+      });
+  }, [loadingContext, loadingRecords, records, selectedRecord, session, showSnackbar]);
 
   useEffect(() => {
     if (!session) {
@@ -741,17 +777,28 @@ function AppContent() {
   }, [session?.householdId, showSnackbar]);
 
   useEffect(() => {
+    recordsQueryRef.current += 1;
     if (!session || !babyId) {
       setRecords([]);
+      setRecordsHasMore(false);
+      setRecordsCursor(null);
       setLoadingRecords(false);
+      setLoadingMoreRecords(false);
       return;
     }
     let active = true;
     setLoadingRecords(true);
+    setLoadingMoreRecords(false);
     setRecordsError("");
-    void fetchRecords(session.householdId, babyId, showVoided)
-      .then((next) => {
-        if (active) setRecords(next);
+    setRecordsHasMore(false);
+    setRecordsCursor(null);
+    void fetchRecords({ householdId: session.householdId, babyId, includeVoided: showVoided })
+      .then((page) => {
+        if (!active) return;
+        setRecords(page.records);
+        setRecordsHasMore(page.hasMore);
+        const last = page.records.at(-1);
+        setRecordsCursor(last ? recordCursorOf(last) : null);
       })
       .catch((cause) => {
         if (active) {
@@ -788,6 +835,8 @@ function AppContent() {
     setBabies([]);
     setBabyId(null);
     setRecords([]);
+    setRecordsHasMore(false);
+    setRecordsCursor(null);
     setSelectedRecord(null);
     setRecordEdit(null);
     setRecordTypeEditorOpen(false);
@@ -839,18 +888,45 @@ function AppContent() {
       window.history.replaceState({}, "", recordRouteUrl(selectedRecord.id, "detail"));
     setRecordEdit(null);
   }
+  async function loadMoreRecords(): Promise<void> {
+    if (!session || !babyId || !recordsCursor || loadingMoreRecords) return;
+    const generation = recordsQueryRef.current;
+    setLoadingMoreRecords(true);
+    try {
+      const page = await fetchRecords({
+        householdId: session.householdId,
+        babyId,
+        includeVoided: showVoided,
+        olderThan: recordsCursor,
+      });
+      if (recordsQueryRef.current !== generation) return;
+      setRecords((current) => mergeRecords(current, page.records));
+      setRecordsHasMore(page.hasMore);
+      const last = page.records.at(-1);
+      if (last) setRecordsCursor(recordCursorOf(last));
+    } catch (cause) {
+      if (recordsQueryRef.current === generation) {
+        showSnackbar(
+          cause instanceof ApiError ? cause.message : "加载更多记录失败，请稍后重试",
+          "error",
+        );
+      }
+    } finally {
+      setLoadingMoreRecords(false);
+    }
+  }
   function replaceRecord(next: RecordItem): void {
-    setRecords((current) =>
-      showVoided || next.status !== "voided"
-        ? current.some((item) => item.id === next.id)
-          ? current.map((item) => (item.id === next.id ? next : item))
-          : [next, ...current]
-        : current.filter((item) => item.id !== next.id),
-    );
+    setRecords((current) => {
+      if (!current.some((item) => item.id === next.id)) return current;
+      if (!showVoided && next.status === "voided") {
+        return current.filter((item) => item.id !== next.id);
+      }
+      return sortRecordsDescending(current.map((item) => (item.id === next.id ? next : item)));
+    });
     setSelectedRecord(next);
   }
   function addRecord(next: RecordItem): void {
-    setRecords((current) => [next, ...current.filter((item) => item.id !== next.id)]);
+    setRecords((current) => mergeRecords(current, [next]));
     window.history.replaceState({}, "", mainViewUrl("timeline"));
     setView("timeline");
   }
@@ -865,6 +941,8 @@ function AppContent() {
       setSelectedRecord(null);
       setRecordEdit(null);
       setRecords([]);
+      setRecordsHasMore(false);
+      setRecordsCursor(null);
       if (nextBabyId) saveBabyId(nextBabyId);
     }
   }
@@ -1008,7 +1086,16 @@ function AppContent() {
               </Stack>
               {loadingRecords && <Typography color="text.secondary">正在加载记录…</Typography>}
               {!loadingRecords && !recordsError && (
-                <RecordTimeline config={config} onSelect={openRecordDetail} records={records} />
+                <RecordTimeline
+                  config={config}
+                  onSelect={openRecordDetail}
+                  records={records}
+                  loadMore={{
+                    hasMore: recordsHasMore,
+                    loading: loadingMoreRecords,
+                    onLoadMore: () => void loadMoreRecords(),
+                  }}
+                />
               )}
             </Stack>
           )}

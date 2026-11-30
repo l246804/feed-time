@@ -14,6 +14,17 @@ export function recordTimeOf(record: Pick<RecordItem, "recordTime">): string {
   return record.recordTime;
 }
 
+export function compareRecordsDescending(left: RecordItem, right: RecordItem): number {
+  const byTime = Date.parse(recordTimeOf(right)) - Date.parse(recordTimeOf(left));
+  if (byTime !== 0) return byTime;
+  if (left.id === right.id) return 0;
+  return right.id < left.id ? -1 : 1;
+}
+
+export function sortRecordsDescending(records: RecordItem[]): RecordItem[] {
+  return [...records].sort(compareRecordsDescending);
+}
+
 export function localDayKey(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   const year = date.getFullYear();

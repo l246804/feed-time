@@ -168,4 +168,47 @@ describe("记录时间线", () => {
       "MuiSvgIcon-colorDisabled",
     );
   });
+
+  it("有更多记录时显示加载更早按钮并触发加载", () => {
+    const onLoadMore = vi.fn();
+    render(
+      <RecordTimeline
+        config={config}
+        onSelect={() => undefined}
+        records={[record("only", { dose: 30 }, "2026-08-21T08:00:00.000Z")]}
+        loadMore={{ hasMore: true, loading: false, onLoadMore }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "加载更早的记录" }));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("加载中时按钮禁用", () => {
+    render(
+      <RecordTimeline
+        config={config}
+        onSelect={() => undefined}
+        records={[record("only", { dose: 30 }, "2026-08-21T08:00:00.000Z")]}
+        loadMore={{ hasMore: true, loading: true, onLoadMore: () => undefined }}
+      />,
+    );
+
+    const button = screen.getByText("加载更早的记录").closest("button");
+    expect(button).toBeTruthy();
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("没有更多记录时不显示加载更早按钮", () => {
+    render(
+      <RecordTimeline
+        config={config}
+        onSelect={() => undefined}
+        records={[record("only", { dose: 30 }, "2026-08-21T08:00:00.000Z")]}
+        loadMore={{ hasMore: false, loading: false, onLoadMore: () => undefined }}
+      />,
+    );
+
+    expect(screen.queryByText("加载更早的记录")).toBeNull();
+  });
 });

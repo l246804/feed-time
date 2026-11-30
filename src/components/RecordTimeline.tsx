@@ -1,6 +1,7 @@
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import EventNoteIcon from "@mui/icons-material/EventNote";
 import {
+  Button,
   Card,
   CardContent,
   CardHeader,
@@ -30,10 +31,12 @@ export default function RecordTimeline({
   records,
   config,
   onSelect,
+  loadMore,
 }: {
   records: RecordItem[];
   config: HouseholdConfig;
   onSelect: (record: RecordItem) => void;
+  loadMore?: { hasMore: boolean; loading: boolean; onLoadMore: () => void };
 }) {
   const days = groupRecordsByDay(records, config.groupWindowMinutes);
   if (days.length === 0) {
@@ -136,6 +139,13 @@ export default function RecordTimeline({
           </List>
         </Card>
       ))}
+      {loadMore?.hasMore && (
+        <Stack sx={{ alignItems: "center" }}>
+          <Button loading={loadMore.loading} onClick={loadMore.onLoadMore} variant="outlined">
+            加载更早的记录
+          </Button>
+        </Stack>
+      )}
     </Stack>
   );
 }
